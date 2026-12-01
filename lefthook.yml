@@ -1,0 +1,12 @@
+---
+pre-commit:
+  jobs:
+    - name: shell-fmt
+      glob: "**/*.{sh,bash}"
+      run: shfmt -w {staged_files}
+      stage_fixed: true
+    - name: shell-lint
+      glob: "**/*.{sh,bash}"
+      run: shellcheck {staged_files}
+    - name: secrets-scan
+      run: gitleaks protect --staged --redact --verbose
