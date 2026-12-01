@@ -18,6 +18,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Check shell syntax
-        run: bash -n ./*.sh
+        run: |
+          for script in ./*.sh; do
+            bash -n "$script"
+          done
       - name: Run ShellCheck
         run: shellcheck --severity=error ./*.sh
