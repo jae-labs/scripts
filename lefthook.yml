@@ -8,5 +8,8 @@ pre-commit:
     - name: shell-lint
       glob: "**/*.{sh,bash}"
       run: shellcheck {staged_files}
+    - name: markdown-lint
+      glob: "**/*.md"
+      run: markdownlint-cli2 {staged_files}
     - name: secrets-scan
       run: gitleaks protect --staged --redact --verbose
