@@ -2,8 +2,6 @@ name: CI
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, edited]
-  merge_group:
-    types: [checks_requested]
   push:
     branches: [main]
 permissions:
@@ -18,7 +16,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Honeycomb Buildevents
-        if: github.event_name != 'merge_group' && env.HONEYCOMB_API_KEY != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]'))
+        if: env.HONEYCOMB_API_KEY != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]'))
         continue-on-error: true
         timeout-minutes: 1
         env:
@@ -42,7 +40,7 @@ jobs:
           "$RUNNER_TEMP/actionlint"
 
       - name: Lint changed Markdown
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        if: github.event_name == 'pull_request'
         shell: bash
         run: |
           # The PR checkout is a merge commit; its first parent is the base.
@@ -69,19 +67,19 @@ jobs:
         run: shellcheck --severity=error ./*.sh
 
   security-delta:
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: github.event_name == 'pull_request'
     uses: jae-labs/.github/.github/workflows/security-delta-reusable.yml@d449f31d3130e9be84418e1151ad0bbcd6bf7966
 
   pr-security-advisory:
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: github.event_name == 'pull_request'
     uses: jae-labs/.github/.github/workflows/security-advisory-reusable.yml@226dd5886d955e7e74351369ec09401d051683a4
 
   pr-license-report:
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: github.event_name == 'pull_request'
     uses: jae-labs/.github/.github/workflows/license-report-reusable.yml@3de011aa6d2feb5e6067f70cd0dfd0659ea82783
 
   workflow-audit:
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: github.event_name == 'pull_request'
     uses: ./.github/workflows/workflow-audit.yml
 
   codeql-result:
@@ -99,7 +97,7 @@ jobs:
 
   codeql-delta:
     name: CodeQL baseline comparison
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 18
     permissions:
@@ -125,5 +123,5 @@ jobs:
             .["checks"].result == "success" and
             .["codeql-result"].result == (if $event == "pull_request" then "success" else "skipped" end) and
             (del(.["checks"], .["codeql-result"]) | all(.[]; .result ==
-              (if $event == "pull_request" or $event == "merge_group" then "success" else "skipped" end)))
+              (if $event == "pull_request" then "success" else "skipped" end)))
           ' <<< "$RESULTS" > /dev/null
