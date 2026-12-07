@@ -10,134 +10,26 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
-  checks:
-    name: CI validation
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Honeycomb Buildevents
-        if: env.HONEYCOMB_API_KEY != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]'))
-        continue-on-error: true
-        timeout-minutes: 1
-        env:
-          HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
-        uses: honeycombio/gha-buildevents@1dad608d8534ec0fdf57e7503ceb8256b5ddc531 # ratchet:honeycombio/gha-buildevents@v4.0.0
-        with:
-          apikey: ${{ env.HONEYCOMB_API_KEY }}
-          dataset: gha-builds
-          status: ${{ job.status }}
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Lint GitHub Actions workflows
-        run: |
-          archive="$RUNNER_TEMP/actionlint-1.7.12.tar.gz"
-          curl -fsSL --retry 3 -o "$archive" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
-          printf '%s  %s\n' 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 "$archive" | sha256sum --check
-          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
-          "$RUNNER_TEMP/actionlint"
-
-      - name: Validate CI workflow contract
-        uses: jae-labs/.github/.github/actions/ci-contract@55d82a01c65e92684ae20996fd7ae35875125e34
-
-      - name: Lint changed Markdown
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          # The PR checkout is a merge commit; its first parent is the base.
-          git diff --name-only -z --no-renames --diff-filter=AMT HEAD^1 HEAD -- \
-            ':(icase,glob)**/*.md' ':(icase,glob)**/*.markdown' > "$RUNNER_TEMP/changed-markdown"
-          files=()
-          while IFS= read -r -d '' path; do
-            if [[ -f "$path" && ! -L "$path" ]]; then
-              files+=(":$path")
-            fi
-          done < "$RUNNER_TEMP/changed-markdown"
-          if [[ ${#files[@]} -eq 0 ]]; then
-            echo 'No changed Markdown files to lint.'
-            exit 0
-          fi
-          npx --yes --package markdownlint-cli2@0.18.1 -- markdownlint-cli2 --no-globs -- "${files[@]}"
-
-      - name: Check shell syntax
-        run: |
-          for script in ./*.sh; do
-            bash -n "$script"
-          done
-      - name: Run ShellCheck
-        run: shellcheck --severity=error ./*.sh
-
-  security-delta:
-    if: github.event_name == 'pull_request'
-    uses: jae-labs/.github/.github/workflows/security-delta-reusable.yml@d449f31d3130e9be84418e1151ad0bbcd6bf7966
-
-  pr-security-advisory:
-    if: github.event_name == 'pull_request'
-    uses: jae-labs/.github/.github/workflows/security-advisory-reusable.yml@226dd5886d955e7e74351369ec09401d051683a4
-
-  pr-license-report:
-    if: github.event_name == 'pull_request'
-    uses: jae-labs/.github/.github/workflows/license-report-reusable.yml@3de011aa6d2feb5e6067f70cd0dfd0659ea82783
-
-  workflow-audit:
-    if: github.event_name == 'pull_request'
-    uses: jae-labs/.github/.github/workflows/workflow-audit.yml@55d82a01c65e92684ae20996fd7ae35875125e34
-
-  codeql-result:
-    name: Verify CodeQL result
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      actions: read
-      checks: read
-    steps:
-      - uses: jae-labs/.github/.github/actions/codeql-verify@376fa008693e43c27d1f9c6c5559a3d3f7fa9863
-        with:
-          github-token: ${{ github.token }}
-
-  codeql-delta:
-    name: CodeQL baseline comparison
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 18
+  ci:
+    name: Run CI
     permissions:
       contents: read
-    steps:
-      - uses: jae-labs/.github/.github/actions/codeql-delta@376fa008693e43c27d1f9c6c5559a3d3f7fa9863
-        with:
-          language: actions
+      actions: read
+      checks: read
+    uses: jae-labs/.github/.github/workflows/ci-scripts.yml@7f25ce1d354202145904e981283935deb0e90b9e
+    secrets:
+      HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
 
   ci-gate:
     name: CI Gate
     if: ${{ always() }}
-    needs: [checks, security-delta, pr-security-advisory, pr-license-report, workflow-audit, codeql-result, codeql-delta]
+    needs: [ci]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require all CI jobs to succeed
+      - name: Require CI to succeed
         uses: jae-labs/.github/.github/actions/ci-gate-results@55d82a01c65e92684ae20996fd7ae35875125e34
         with:
-          expected: >-
-            {
-              "checks": "success",
-              "security-delta": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
-              "pr-security-advisory": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
-              "pr-license-report": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
-              "workflow-audit": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
-              "codeql-result": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
-              "codeql-delta": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
-            }
-          actual: >-
-            {
-              "checks": "${{ needs.checks.result }}",
-              "security-delta": "${{ needs.security-delta.result }}",
-              "pr-security-advisory": "${{ needs.pr-security-advisory.result }}",
-              "pr-license-report": "${{ needs.pr-license-report.result }}",
-              "workflow-audit": "${{ needs.workflow-audit.result }}",
-              "codeql-result": "${{ needs.codeql-result.result }}",
-              "codeql-delta": "${{ needs.codeql-delta.result }}"
-            }
+          expected: '{"ci":"success"}'
+          actual: '{"ci":"${{ needs.ci.result }}"}'
