@@ -39,18 +39,8 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint"
 
-      - name: Verify all CI jobs are covered by CI Gate
-        run: |
-          yq -o=json '.jobs' .github/workflows/ci.yml | jq -e '
-            (keys - ["ci-gate"]) as $jobs |
-            (.["ci-gate"].needs | sort) as $needs |
-            (.["ci-gate"].steps[0].env.EXPECTED_JOBS | split(" ") | sort) as $expected |
-            if $jobs == $needs and $needs == $expected then
-              "CI Gate covers all CI jobs"
-            else
-              error("CI Gate coverage mismatch: jobs=\($jobs), needs=\($needs), expected=\($expected)")
-            end
-          '
+      - name: Validate CI workflow contract
+        uses: jae-labs/.github/.github/actions/ci-contract@55d82a01c65e92684ae20996fd7ae35875125e34
 
       - name: Lint changed Markdown
         if: github.event_name == 'pull_request'
@@ -93,7 +83,7 @@ jobs:
 
   workflow-audit:
     if: github.event_name == 'pull_request'
-    uses: jae-labs/.github/.github/workflows/workflow-audit.yml@a530ffd9ac73422b7a356b52f3a2b1df3952aea1
+    uses: jae-labs/.github/.github/workflows/workflow-audit.yml@55d82a01c65e92684ae20996fd7ae35875125e34
 
   codeql-result:
     name: Verify CodeQL result
@@ -129,20 +119,25 @@ jobs:
     permissions: {}
     steps:
       - name: Require all CI jobs to succeed
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-          EXPECTED_JOBS: checks security-delta pr-security-advisory pr-license-report workflow-audit codeql-result codeql-delta
-        run: |
-          failures=$(jq -r --arg event "$GITHUB_EVENT_NAME" --arg jobs "$EXPECTED_JOBS" '
-            . as $results |
-            ($jobs | split(" ")[]) as $job |
-            (if $event == "pull_request" or $job == "checks" then "success" else "skipped" end) as $expected |
-            ($results[$job].result // "missing") as $actual |
-            select($actual != $expected) |
-            "::error::\($job): expected \($expected), got \($actual)"
-          ' <<< "$RESULTS")
-          if [[ -n "$failures" ]]; then
-            printf '%s\n' "$failures"
-            exit 1
-          fi
-          echo "All CI jobs matched their expected results."
+        uses: jae-labs/.github/.github/actions/ci-gate-results@55d82a01c65e92684ae20996fd7ae35875125e34
+        with:
+          expected: >-
+            {
+              "checks": "success",
+              "security-delta": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "pr-security-advisory": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "pr-license-report": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "workflow-audit": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "codeql-result": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "codeql-delta": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
+            }
+          actual: >-
+            {
+              "checks": "${{ needs.checks.result }}",
+              "security-delta": "${{ needs.security-delta.result }}",
+              "pr-security-advisory": "${{ needs.pr-security-advisory.result }}",
+              "pr-license-report": "${{ needs.pr-license-report.result }}",
+              "workflow-audit": "${{ needs.workflow-audit.result }}",
+              "codeql-result": "${{ needs.codeql-result.result }}",
+              "codeql-delta": "${{ needs.codeql-delta.result }}"
+            }
