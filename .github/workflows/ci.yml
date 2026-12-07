@@ -16,7 +16,7 @@ jobs:
       contents: read
       actions: read
       checks: read
-    uses: jae-labs/.github/.github/workflows/ci-scripts.yml@7f25ce1d354202145904e981283935deb0e90b9e
+    uses: jae-labs/.github/.github/workflows/ci-scripts.yml@b9dce76e8f3b531591bd397393f1f1db1e2b6f05
     secrets:
       HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
 
