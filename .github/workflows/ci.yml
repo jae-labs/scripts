@@ -39,6 +39,19 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint"
 
+      - name: Verify all CI jobs are covered by CI Gate
+        run: |
+          yq -o=json '.jobs' .github/workflows/ci.yml | jq -e '
+            (keys - ["ci-gate"]) as $jobs |
+            (.["ci-gate"].needs | sort) as $needs |
+            (.["ci-gate"].steps[0].env.EXPECTED_JOBS | split(" ") | sort) as $expected |
+            if $jobs == $needs and $needs == $expected then
+              "CI Gate covers all CI jobs"
+            else
+              error("CI Gate coverage mismatch: jobs=\($jobs), needs=\($needs), expected=\($expected)")
+            end
+          '
+
       - name: Lint changed Markdown
         if: github.event_name == 'pull_request'
         shell: bash
@@ -107,7 +120,7 @@ jobs:
         with:
           language: actions
 
-  repository-checks:
+  ci-gate:
     name: CI Gate
     if: ${{ always() }}
     needs: [checks, security-delta, pr-security-advisory, pr-license-report, workflow-audit, codeql-result, codeql-delta]
@@ -118,10 +131,18 @@ jobs:
       - name: Require all CI jobs to succeed
         env:
           RESULTS: ${{ toJSON(needs) }}
+          EXPECTED_JOBS: checks security-delta pr-security-advisory pr-license-report workflow-audit codeql-result codeql-delta
         run: |
-          jq -e --arg event "$GITHUB_EVENT_NAME" '
-            .["checks"].result == "success" and
-            .["codeql-result"].result == (if $event == "pull_request" then "success" else "skipped" end) and
-            (del(.["checks"], .["codeql-result"]) | all(.[]; .result ==
-              (if $event == "pull_request" then "success" else "skipped" end)))
-          ' <<< "$RESULTS" > /dev/null
+          failures=$(jq -r --arg event "$GITHUB_EVENT_NAME" --arg jobs "$EXPECTED_JOBS" '
+            . as $results |
+            ($jobs | split(" ")[]) as $job |
+            (if $event == "pull_request" or $job == "checks" then "success" else "skipped" end) as $expected |
+            ($results[$job].result // "missing") as $actual |
+            select($actual != $expected) |
+            "::error::\($job): expected \($expected), got \($actual)"
+          ' <<< "$RESULTS")
+          if [[ -n "$failures" ]]; then
+            printf '%s\n' "$failures"
+            exit 1
+          fi
+          echo "All CI jobs matched their expected results."
