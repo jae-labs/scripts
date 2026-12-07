@@ -93,7 +93,7 @@ jobs:
 
   workflow-audit:
     if: github.event_name == 'pull_request'
-    uses: ./.github/workflows/workflow-audit.yml
+    uses: jae-labs/.github/.github/workflows/workflow-audit.yml@a530ffd9ac73422b7a356b52f3a2b1df3952aea1
 
   codeql-result:
     name: Verify CodeQL result
