@@ -1,5 +1,13 @@
 # Scripts
 
+<p align="center">
+<a href="https://github.com/jae-labs/scripts/actions/workflows/ci.yml"><img src="https://github.com/jae-labs/scripts/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+<a href="LICENSE"><img src="https://img.shields.io/github/license/jae-labs/scripts" alt="License"></a>
+<a href="https://github.com/jae-labs/scripts/issues"><img src="https://img.shields.io/github/issues/jae-labs/scripts" alt="GitHub issues"></a>
+<a href="https://github.com/jae-labs/scripts/stargazers"><img src="https://img.shields.io/github/stars/jae-labs/scripts" alt="GitHub stars"></a>
+<a href="https://github.com/jae-labs/scripts/network"><img src="https://img.shields.io/github/forks/jae-labs/scripts" alt="GitHub forks"></a>
+</p>
+
 Operational shell scripts for managing GitHub repositories across personal accounts and organizations.
 
 ## Available Scripts
