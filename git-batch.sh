@@ -43,20 +43,34 @@ repo_is_clean() {
   [[ -z "$worktree_status" ]]
 }
 
+load_state_list() {
+  local values
+  values=$(jq -r --arg key "$1" '.[$key][]' "$STATE_FILE") || return
+  if [[ -n "$values" ]]; then
+    mapfile -t "$2" <<< "$values"
+  else
+    mapfile -t "$2" < /dev/null
+  fi
+}
+
+state_list_json() {
+  jq -cn --args '$ARGS.positional' -- "$@"
+}
+
 if [ $# -eq 1 ]; then
   STATE_FILE="$1"
   if [ -f "$STATE_FILE" ]; then
     IS_RERUN=1
     # Load state from JSON
-    FOLDERS=($(jq -r '.folders[]' "$STATE_FILE"))
+    load_state_list folders FOLDERS
     MKDIR_PATH=$(jq -r '.mkdir_path' "$STATE_FILE")
-    COPY_SOURCES=($(jq -r '.copy_sources[]' "$STATE_FILE"))
+    load_state_list copy_sources COPY_SOURCES
     COPY_DEST=$(jq -r '.copy_dest' "$STATE_FILE")
     BRANCH_NAME=$(jq -r '.branch_name' "$STATE_FILE")
     COMMIT_MSG=$(jq -r '.commit_msg' "$STATE_FILE")
     PR_TITLE=$(jq -r '.pr_title' "$STATE_FILE")
     PR_BODY=$(jq -r '.pr_body' "$STATE_FILE")
-    PROCESSED_REPOS=($(jq -r '.processed_repos[]' "$STATE_FILE"))
+    load_state_list processed_repos PROCESSED_REPOS
     FULL_SOURCES=()
     for SRC in "${COPY_SOURCES[@]}"; do
       if [[ "$SRC" != /* ]]; then
@@ -67,9 +81,12 @@ if [ $# -eq 1 ]; then
     # Filter FOLDERS to exclude processed repos
     NEW_FOLDERS=()
     for DIR in "${FOLDERS[@]}"; do
-      if [[ ! " ${PROCESSED_REPOS[*]} " =~ " $DIR " ]]; then
-        NEW_FOLDERS+=("$DIR")
-      fi
+      for PROCESSED in "${PROCESSED_REPOS[@]}"; do
+        if [[ "$DIR" == "$PROCESSED" ]]; then
+          continue 2
+        fi
+      done
+      NEW_FOLDERS+=("$DIR")
     done
     FOLDERS=("${NEW_FOLDERS[@]}")
 
@@ -117,15 +134,15 @@ fi
 save_state() {
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   jq -n \
-    --argjson folders "$(printf '%s\n' "${FOLDERS[@]}" | jq -R . | jq -s .)" \
+    --argjson folders "$(state_list_json "${FOLDERS[@]}")" \
     --arg mkdir_path "$MKDIR_PATH" \
-    --argjson copy_sources "$(printf '%s\n' "${COPY_SOURCES[@]}" | jq -R . | jq -s .)" \
+    --argjson copy_sources "$(state_list_json "${COPY_SOURCES[@]}")" \
     --arg copy_dest "$COPY_DEST" \
     --arg branch_name "$BRANCH_NAME" \
     --arg commit_msg "$COMMIT_MSG" \
     --arg pr_title "$PR_TITLE" \
     --arg pr_body "$PR_BODY" \
-    --argjson processed_repos "$(printf '%s\n' "${PROCESSED_REPOS[@]}" | jq -R . | jq -s .)" \
+    --argjson processed_repos "$(state_list_json "${PROCESSED_REPOS[@]}")" \
     '{folders: $folders, mkdir_path: $mkdir_path, copy_sources: $copy_sources, copy_dest: $copy_dest, branch_name: $branch_name, commit_msg: $commit_msg, pr_title: $pr_title, pr_body: $pr_body, processed_repos: $processed_repos}' >"$SCRIPT_DIR/$STATE_FILE"
 }
 

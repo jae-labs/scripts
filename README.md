@@ -22,6 +22,8 @@ Operational shell scripts for managing GitHub repositories across personal accou
 
 `git-batch.sh` rejects a target if it cannot verify that its worktree is clean, both on a new run and when resuming.
 
+When `git-batch.sh` resumes a batch, it preserves spaces in saved repository and source paths and skips only exact completed paths.
+
 ## Requirements
 
 - `git`
