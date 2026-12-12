@@ -29,66 +29,25 @@
 
 set -e
 
-print_usage() {
-  printf 'Usage: %s [state_file]\n' "${0##*/}"
-}
+PR_LIST=()
 
-if [ "$#" -gt 1 ]; then
-  printf '%s\n' 'Expected at most one state file.' >&2
-  print_usage >&2
-  exit 2
-fi
-if [ "$#" -eq 1 ] && { [ "$1" = "-h" ] || [ "$1" = "--help" ]; }; then
-  print_usage
-  exit 0
-fi
-
-PR_URLS=()
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-STATE_FILE="$SCRIPT_DIR/git-batch-state.json"
+STATE_FILE="git-batch-state.json"
 IS_RERUN=0
-
-repo_is_clean() {
-  local worktree_status
-  if ! worktree_status=$(git -C "$1" status --porcelain); then
-    printf 'Unable to inspect Git status for %s.\n' "$1" >&2
-    return 1
-  fi
-  [[ -z "$worktree_status" ]]
-}
-
-load_state_list() {
-  local values
-  values=$(jq -r --arg key "$1" '.[$key][]' "$STATE_FILE") || return
-  if [[ -n "$values" ]]; then
-    mapfile -t "$2" <<< "$values"
-  else
-    mapfile -t "$2" < /dev/null
-  fi
-}
-
-state_list_json() {
-  jq -cn --args '$ARGS.positional' -- "$@"
-}
 
 if [ $# -eq 1 ]; then
   STATE_FILE="$1"
-  if [[ "$STATE_FILE" != /* ]]; then
-    STATE_FILE="$PWD/$STATE_FILE"
-  fi
   if [ -f "$STATE_FILE" ]; then
     IS_RERUN=1
     # Load state from JSON
-    load_state_list folders FOLDERS
+    FOLDERS=($(jq -r '.folders[]' "$STATE_FILE"))
     MKDIR_PATH=$(jq -r '.mkdir_path' "$STATE_FILE")
-    load_state_list copy_sources COPY_SOURCES
+    COPY_SOURCES=($(jq -r '.copy_sources[]' "$STATE_FILE"))
     COPY_DEST=$(jq -r '.copy_dest' "$STATE_FILE")
     BRANCH_NAME=$(jq -r '.branch_name' "$STATE_FILE")
     COMMIT_MSG=$(jq -r '.commit_msg' "$STATE_FILE")
     PR_TITLE=$(jq -r '.pr_title' "$STATE_FILE")
     PR_BODY=$(jq -r '.pr_body' "$STATE_FILE")
-    load_state_list processed_repos PROCESSED_REPOS
+    PROCESSED_REPOS=($(jq -r '.processed_repos[]' "$STATE_FILE"))
     FULL_SOURCES=()
     for SRC in "${COPY_SOURCES[@]}"; do
       if [[ "$SRC" != /* ]]; then
@@ -99,12 +58,9 @@ if [ $# -eq 1 ]; then
     # Filter FOLDERS to exclude processed repos
     NEW_FOLDERS=()
     for DIR in "${FOLDERS[@]}"; do
-      for PROCESSED in "${PROCESSED_REPOS[@]}"; do
-        if [[ "$DIR" == "$PROCESSED" ]]; then
-          continue 2
-        fi
-      done
-      NEW_FOLDERS+=("$DIR")
+      if [[ ! " ${PROCESSED_REPOS[*]} " =~ " $DIR " ]]; then
+        NEW_FOLDERS+=("$DIR")
+      fi
     done
     FOLDERS=("${NEW_FOLDERS[@]}")
 
@@ -115,7 +71,7 @@ if [ $# -eq 1 ]; then
         INVALID+=("$DIR")
         continue
       fi
-      if ! repo_is_clean "$DIR"; then
+      if [ -n "$(git -C "$DIR" status --porcelain)" ]; then
         INVALID+=("$DIR")
         continue
       fi
@@ -150,17 +106,18 @@ if [ $# -eq 1 ]; then
 fi
 
 save_state() {
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   jq -n \
-    --argjson folders "$(state_list_json "${FOLDERS[@]}")" \
+    --argjson folders "$(printf '%s\n' "${FOLDERS[@]}" | jq -R . | jq -s .)" \
     --arg mkdir_path "$MKDIR_PATH" \
-    --argjson copy_sources "$(state_list_json "${COPY_SOURCES[@]}")" \
+    --argjson copy_sources "$(printf '%s\n' "${COPY_SOURCES[@]}" | jq -R . | jq -s .)" \
     --arg copy_dest "$COPY_DEST" \
     --arg branch_name "$BRANCH_NAME" \
     --arg commit_msg "$COMMIT_MSG" \
     --arg pr_title "$PR_TITLE" \
     --arg pr_body "$PR_BODY" \
-    --argjson processed_repos "$(state_list_json "${PROCESSED_REPOS[@]}")" \
-    '{folders: $folders, mkdir_path: $mkdir_path, copy_sources: $copy_sources, copy_dest: $copy_dest, branch_name: $branch_name, commit_msg: $commit_msg, pr_title: $pr_title, pr_body: $pr_body, processed_repos: $processed_repos}' >"$STATE_FILE"
+    --argjson processed_repos "$(printf '%s\n' "${PROCESSED_REPOS[@]}" | jq -R . | jq -s .)" \
+    '{folders: $folders, mkdir_path: $mkdir_path, copy_sources: $copy_sources, copy_dest: $copy_dest, branch_name: $branch_name, commit_msg: $commit_msg, pr_title: $pr_title, pr_body: $pr_body, processed_repos: $processed_repos}' >"$SCRIPT_DIR/$STATE_FILE"
 }
 
 echo "This script processes multiple Git repositories: it pulls the latest changes on the default branch,"
@@ -198,7 +155,7 @@ if [ $# -eq 0 ]; then
         INVALID+=("$DIR")
         continue
       fi
-      if ! repo_is_clean "$DIR"; then
+      if [ -n "$(git -C "$DIR" status --porcelain)" ]; then
         INVALID+=("$DIR")
         continue
       fi
@@ -324,11 +281,8 @@ for DIR in "${FOLDERS[@]}"; do
 
   echo "Creating PR..."
   PR_URL=$(gh pr create --title "$PR_TITLE" --body "$PR_BODY" --base "$DEFAULT_BRANCH" --head "$BRANCH_NAME")
-  if [[ -z "$PR_URL" ]]; then
-    printf 'GitHub CLI returned no pull request URL for %s.\n' "$DIR" >&2
-    exit 1
-  fi
-  PR_URLS+=("$PR_URL")
+  PR_JSON=$(gh pr view "$PR_URL" --json url,number,title)
+  PR_LIST+=("$PR_JSON")
 
   PROCESSED_REPOS+=("$DIR")
   save_state
@@ -336,10 +290,14 @@ for DIR in "${FOLDERS[@]}"; do
   cd - >/dev/null
 done
 
-if [ ${#PR_URLS[@]} -gt 0 ]; then
+if [ ${#PR_LIST[@]} -gt 0 ]; then
   echo "Created PRs:"
-  for PR_URL in "${PR_URLS[@]}"; do
-    printf 'PR Title: %s\n%s\n\n' "$PR_TITLE" "$PR_URL"
+  for PR_JSON in "${PR_LIST[@]}"; do
+    TITLE=$(echo "$PR_JSON" | jq -r '.title')
+    URL=$(echo "$PR_JSON" | jq -r '.url')
+    echo "PR Title: $TITLE"
+    echo "$URL"
+    echo ""
   done
 fi
 

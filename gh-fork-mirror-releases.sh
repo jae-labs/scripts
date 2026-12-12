@@ -19,20 +19,6 @@
 #   - Does not overwrite existing releases in the fork
 #   - The script will set the correct 'latest' tag at the end
 
-print_usage() {
-  printf 'Usage: %s [--help]\n' "${0##*/}"
-}
-
-if [ "$#" -gt 0 ]; then
-  if [ "$#" -eq 1 ] && { [ "$1" = "-h" ] || [ "$1" = "--help" ]; }; then
-    print_usage
-    exit 0
-  fi
-  printf 'Unexpected arguments: %s\n' "$*" >&2
-  print_usage >&2
-  exit 1
-fi
-
 echo "Detecting repository details..."
 
 # Ensure gh is set to the current repository
@@ -66,10 +52,7 @@ TRUE_LATEST=$(gh release view -R "$UPSTREAM" --json tagName -q ".tagName")
 echo "The correct latest tag is: $TRUE_LATEST"
 
 # 2. Get list of ALL tags
-if ! TAGS=$(gh release list -R "$UPSTREAM" --limit 1000 --json tagName --jq '.[].tagName'); then
-  printf 'Unable to list releases from %s. No releases were changed.\n' "$UPSTREAM" >&2
-  exit 1
-fi
+TAGS=$(gh release list -R "$UPSTREAM" --limit 1000 --json tagName --jq '.[].tagName')
 
 mkdir -p temp_mirror_assets
 
@@ -117,13 +100,8 @@ done
 # 3. Final Step: Restore the correct 'Latest' tag
 echo "------------------------------------------------"
 echo "Fixing 'Latest' tag to point to $TRUE_LATEST..."
-latest_status=0
-gh release edit "$TRUE_LATEST" -R "$FORK" --latest || latest_status=$?
+gh release edit "$TRUE_LATEST" -R "$FORK" --latest
 
 # Cleanup
 rm -rf temp_mirror_assets release_meta.json release_notes.txt
-if [ "$latest_status" -ne 0 ]; then
-  printf 'Unable to set the latest release to %s on %s.\n' "$TRUE_LATEST" "$FORK" >&2
-  exit "$latest_status"
-fi
 echo "Done! All releases mirrored and 'latest' is set correctly."
