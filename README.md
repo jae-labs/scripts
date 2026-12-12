@@ -24,6 +24,8 @@ Operational shell scripts for managing GitHub repositories across personal accou
 
 When `git-batch.sh` resumes a batch, it preserves spaces in saved repository and source paths and skips only exact completed paths.
 
+`gh-fork-mirror-releases.sh --help` displays usage without touching Git or GitHub. All other arguments are rejected before repository detection.
+
 ## Requirements
 
 - `git`

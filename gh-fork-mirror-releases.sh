@@ -19,6 +19,20 @@
 #   - Does not overwrite existing releases in the fork
 #   - The script will set the correct 'latest' tag at the end
 
+print_usage() {
+  printf 'Usage: %s [--help]\n' "${0##*/}"
+}
+
+if [ "$#" -gt 0 ]; then
+  if [ "$#" -eq 1 ] && { [ "$1" = "-h" ] || [ "$1" = "--help" ]; }; then
+    print_usage
+    exit 0
+  fi
+  printf 'Unexpected arguments: %s\n' "$*" >&2
+  print_usage >&2
+  exit 1
+fi
+
 echo "Detecting repository details..."
 
 # Ensure gh is set to the current repository
