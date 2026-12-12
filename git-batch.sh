@@ -34,6 +34,15 @@ PR_LIST=()
 STATE_FILE="git-batch-state.json"
 IS_RERUN=0
 
+repo_is_clean() {
+  local worktree_status
+  if ! worktree_status=$(git -C "$1" status --porcelain); then
+    printf 'Unable to inspect Git status for %s.\n' "$1" >&2
+    return 1
+  fi
+  [[ -z "$worktree_status" ]]
+}
+
 if [ $# -eq 1 ]; then
   STATE_FILE="$1"
   if [ -f "$STATE_FILE" ]; then
@@ -71,7 +80,7 @@ if [ $# -eq 1 ]; then
         INVALID+=("$DIR")
         continue
       fi
-      if [ -n "$(git -C "$DIR" status --porcelain)" ]; then
+      if ! repo_is_clean "$DIR"; then
         INVALID+=("$DIR")
         continue
       fi
@@ -155,7 +164,7 @@ if [ $# -eq 0 ]; then
         INVALID+=("$DIR")
         continue
       fi
-      if [ -n "$(git -C "$DIR" status --porcelain)" ]; then
+      if ! repo_is_clean "$DIR"; then
         INVALID+=("$DIR")
         continue
       fi
