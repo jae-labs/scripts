@@ -22,14 +22,17 @@ case "$*" in
   "-C $BATCH_REPO status --porcelain")
     case "$STATUS_MODE" in
       dirty) printf '%s\n' ' M work.txt' ;;
-      clean) ;;
+      clean|unpushed) ;;
     esac
     ;;
-  "-C $BATCH_REPO symbolic-ref refs/remotes/origin/HEAD"|"symbolic-ref refs/remotes/origin/HEAD")
-    printf '%s\n' 'refs/remotes/origin/main'
+  "-C $BATCH_REPO symbolic-ref refs/remotes/origin/HEAD")
+    printf '%s\n' 'refs/remotes/origin/release/stable'
     ;;
-  "-C $BATCH_REPO log --oneline origin/main..HEAD") ;;
-  "checkout main") exit 73 ;;
+  "-C $BATCH_REPO log --oneline origin/release/stable..HEAD")
+    if [[ "$STATUS_MODE" == unpushed ]]; then
+      printf '%s\n' 'abc1234 fixture local commit'
+    fi
+    ;;
   *) exit 99 ;;
 esac
 STUB
@@ -64,6 +67,21 @@ for workflow in new resume; do
   [[ "$status" -eq 1 && ! -s "$tmp/error" ]]
   diff -u "$tmp/expected-git" "$GIT_LOG"
   cmp "$tmp/original-state.json" "$tmp/state.json"
+done
+
+# A clean worktree can still contain commits absent from its configured
+# default branch. Reject it in both entry modes before any batch write.
+printf '%s\n' "-C $BATCH_REPO status --porcelain" \
+  "-C $BATCH_REPO symbolic-ref refs/remotes/origin/HEAD" \
+  "-C $BATCH_REPO log --oneline origin/release/stable..HEAD" > "$tmp/expected-unpushed"
+for workflow in new resume; do
+  run_batch unpushed "$workflow"
+  [[ "$status" -eq 1 && ! -s "$tmp/error" ]]
+  grep -F 'have unpushed commits' "$tmp/output"
+  grep -Fx "$BATCH_REPO" "$tmp/output"
+  diff -u "$tmp/expected-unpushed" "$GIT_LOG"
+  cmp "$tmp/original-state.json" "$tmp/state.json"
+  [[ ! -e "$tmp/git-batch-state.json" && ! -e "$FORBIDDEN_LOG" ]]
 done
 
 # An already completed path exits without Git or GitHub activity.
