@@ -18,15 +18,28 @@ if [[ "$*" == *user/orgs* ]]; then
   exit 0
 fi
 printf 'git@github.com:example/archived.git\ttrue\n'
+if [[ "${FAIL_CLONE:-0}" == 1 ]]; then
+  printf 'git@github.com:example/%s.git\tfalse\n' broken existing healthy
+fi
 if [[ "${FAIL_LIST:-0}" == 1 || ( "${FAIL_PERSONAL:-0}" == 1 && "$*" == *user/repos* ) ]]; then
   exit 1
 fi
 STUB
 cat > "$tmp/bin/git" <<'STUB'
 #!/usr/bin/env bash
+if [[ "${FAIL_CLONE:-0}" == 1 && "$1" == clone ]]; then
+  printf '%s\n' "$3" >> "$CLONE_LOG"
+  if [[ "$3" == broken ]]; then
+    echo 'fixture: clone could not finish' >&2
+    exit 1
+  fi
+fi
 exit 0
 STUB
-cp "$tmp/bin/git" "$tmp/bin/parallel"
+cat > "$tmp/bin/parallel" <<'STUB'
+#!/usr/bin/env bash
+exit 0
+STUB
 cat > "$tmp/bin/rm" <<'STUB'
 #!/usr/bin/env bash
 [[ "$1" == -rf ]] || exit 2
@@ -85,3 +98,15 @@ fi
 INCLUDE_ORG=1 bash "$root/gh-sync.sh" --remove-inexistent > "$tmp/output" 2>&1
 printf '%s\n' "$HOME/gh_example-org/stale/" "$HOME/gh_personal/stale/" > "$tmp/expected-prune"
 diff -u "$tmp/expected-prune" "$PRUNE_LOG"
+
+# Clone failures must be visible to callers without abandoning later repos.
+export CLONE_LOG="$tmp/clone.log"
+mkdir -p "$HOME/gh_personal/existing/.git"
+if FAIL_CLONE=1 bash "$root/gh-sync.sh" > "$tmp/output" 2>&1; then
+  echo 'Expected a clone failure to exit nonzero' >&2
+  exit 1
+fi
+grep -F 'fixture: clone could not finish' "$tmp/output"
+grep -F 'Unable to clone repository: git@github.com:example/broken.git' "$tmp/output"
+printf 'broken\nhealthy\n' > "$tmp/expected-clones"
+diff -u "$tmp/expected-clones" "$CLONE_LOG"

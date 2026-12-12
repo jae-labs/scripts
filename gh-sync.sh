@@ -83,10 +83,13 @@ clone_repos() {
   for repo_url in "${repo_urls[@]}"; do
     local folder
     folder=$(echo "$repo_url" | awk -F ":" '{ print $2}' | awk -F "/" '{ print $2 }' | sed 's/.git$//g')
-    mkdir -p "$folder"
     echo "$repo_url"
-    if ! git clone "$repo_url" "$folder" 2>&1 | grep -v "already exists and is not an empty directory"; then
-      :
+    if [[ -d "$folder/.git" || -f "$folder/.git" ]]; then
+      continue
+    fi
+    if ! git clone "$repo_url" "$folder"; then
+      echo "Unable to clone repository: $repo_url" >&2
+      CLONE_FAILED=1
     fi
   done
 
@@ -130,6 +133,7 @@ ORGS=$(gh api --paginate user/orgs --jq '.[].login') || exit 1
 # Clone repositories and collect stale folders without pruning yet.
 declare -a ORG_FOLDERS=()
 declare -a STALE_FOLDERS=()
+CLONE_FAILED=0
 
 for org in $ORGS; do
   echo "Found organization: $org"
@@ -173,7 +177,9 @@ echo "Total repos to pull: ${#GIT_DIRS[@]}"
 echo ""
 
 # Run git operations in parallel on all directories
-printf '%s\n' "${GIT_DIRS[@]}" | parallel --will-cite --halt never -j 32 "echo \"Pulling: {}\" && cd {} && git remote prune origin >/dev/null 2>&1; (git checkout main >/dev/null 2>&1 || git checkout master >/dev/null 2>&1 || git checkout latest >/dev/null 2>&1 || git checkout dev >/dev/null 2>&1 || true); git pull >/dev/null 2>&1 || echo \">>> FAILED: {}\""
+printf '%s\n' "${GIT_DIRS[@]}" | parallel --will-cite --halt never -j 32 "echo \"Pulling: {}\" && cd {} && git remote prune origin >/dev/null 2>&1; (git checkout main >/dev/null 2>&1 || git checkout master >/dev/null 2>&1 || git checkout latest >/dev/null 2>&1 || git checkout dev >/dev/null 2>&1 || true); git pull >/dev/null 2>&1 || echo \">>> FAILED: {}\"" || exit $?
+
+exit "$CLONE_FAILED"
 
 # Remove all branches other than main locally, garbage collection, display git ignored files
 #git branch | grep -v \"main\" | xargs git branch -D | git gc | git clean -xdn
