@@ -56,7 +56,6 @@ clone_repos() {
   local api_url=$1
   local target_dir=$2
   local include_archived=$3  # pass "--include-archived" to include archived repos
-  local remove_inexistent=$4  # pass "--remove-inexistent" to delete; omit for dry-run
 
   echo "Cloning repos from $api_url to $target_dir"
   if ! mkdir -p "$target_dir" || ! cd "$target_dir"; then
@@ -103,12 +102,7 @@ clone_repos() {
       fi
     done
     if [[ $found -eq 0 ]]; then
-      if [[ "$remove_inexistent" == "--remove-inexistent" ]]; then
-        echo "Removing local folder not found on remote: $local_dir"
-        rm -rf "$local_dir"
-      else
-        echo "[dry-run] Would remove local folder not found on remote: $local_dir"
-      fi
+      STALE_FOLDERS+=("$local_dir")
     fi
   done
 }
@@ -133,17 +127,28 @@ done
 echo "Discovering GitHub organizations..."
 ORGS=$(gh api --paginate user/orgs --jq '.[].login') || exit 1
 
-# Clone org repositories
+# Clone repositories and collect stale folders without pruning yet.
 declare -a ORG_FOLDERS=()
+declare -a STALE_FOLDERS=()
 
 for org in $ORGS; do
   echo "Found organization: $org"
-  clone_repos "https://api.github.com/orgs/$org/repos" "${HOME}/gh_${org}" "$INCLUDE_ARCHIVED" "$REMOVE_INEXISTENT" || exit 1
+  clone_repos "https://api.github.com/orgs/$org/repos" "${HOME}/gh_${org}" "$INCLUDE_ARCHIVED" || exit 1
   ORG_FOLDERS+=("${HOME}/gh_${org}")
 done
 
 # Use authenticated /user/repos so private personal repos are included; limit to repos you own
-clone_repos "https://api.github.com/user/repos?visibility=all&affiliation=owner" "${HOME}/gh_personal" "$INCLUDE_ARCHIVED" "$REMOVE_INEXISTENT" || exit 1
+clone_repos "https://api.github.com/user/repos?visibility=all&affiliation=owner" "${HOME}/gh_personal" "$INCLUDE_ARCHIVED" || exit 1
+
+# No folder may be removed until all organization and personal inventories succeed.
+for local_dir in "${STALE_FOLDERS[@]}"; do
+  if [[ "$REMOVE_INEXISTENT" == "--remove-inexistent" ]]; then
+    echo "Removing local folder not found on remote: $local_dir"
+    rm -rf -- "$local_dir" || exit 1
+  else
+    echo "[dry-run] Would remove local folder not found on remote: $local_dir"
+  fi
+done
 
 echo ""
 echo ">>> GIT Pulling..."
