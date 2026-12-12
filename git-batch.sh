@@ -43,9 +43,10 @@ if [ "$#" -eq 1 ] && { [ "$1" = "-h" ] || [ "$1" = "--help" ]; }; then
   exit 0
 fi
 
-PR_LIST=()
+PR_URLS=()
 
-STATE_FILE="git-batch-state.json"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+STATE_FILE="$SCRIPT_DIR/git-batch-state.json"
 IS_RERUN=0
 
 repo_is_clean() {
@@ -73,6 +74,9 @@ state_list_json() {
 
 if [ $# -eq 1 ]; then
   STATE_FILE="$1"
+  if [[ "$STATE_FILE" != /* ]]; then
+    STATE_FILE="$PWD/$STATE_FILE"
+  fi
   if [ -f "$STATE_FILE" ]; then
     IS_RERUN=1
     # Load state from JSON
@@ -146,7 +150,6 @@ if [ $# -eq 1 ]; then
 fi
 
 save_state() {
-  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   jq -n \
     --argjson folders "$(state_list_json "${FOLDERS[@]}")" \
     --arg mkdir_path "$MKDIR_PATH" \
@@ -157,7 +160,7 @@ save_state() {
     --arg pr_title "$PR_TITLE" \
     --arg pr_body "$PR_BODY" \
     --argjson processed_repos "$(state_list_json "${PROCESSED_REPOS[@]}")" \
-    '{folders: $folders, mkdir_path: $mkdir_path, copy_sources: $copy_sources, copy_dest: $copy_dest, branch_name: $branch_name, commit_msg: $commit_msg, pr_title: $pr_title, pr_body: $pr_body, processed_repos: $processed_repos}' >"$SCRIPT_DIR/$STATE_FILE"
+    '{folders: $folders, mkdir_path: $mkdir_path, copy_sources: $copy_sources, copy_dest: $copy_dest, branch_name: $branch_name, commit_msg: $commit_msg, pr_title: $pr_title, pr_body: $pr_body, processed_repos: $processed_repos}' >"$STATE_FILE"
 }
 
 echo "This script processes multiple Git repositories: it pulls the latest changes on the default branch,"
@@ -321,8 +324,11 @@ for DIR in "${FOLDERS[@]}"; do
 
   echo "Creating PR..."
   PR_URL=$(gh pr create --title "$PR_TITLE" --body "$PR_BODY" --base "$DEFAULT_BRANCH" --head "$BRANCH_NAME")
-  PR_JSON=$(gh pr view "$PR_URL" --json url,number,title)
-  PR_LIST+=("$PR_JSON")
+  if [[ -z "$PR_URL" ]]; then
+    printf 'GitHub CLI returned no pull request URL for %s.\n' "$DIR" >&2
+    exit 1
+  fi
+  PR_URLS+=("$PR_URL")
 
   PROCESSED_REPOS+=("$DIR")
   save_state
@@ -330,14 +336,10 @@ for DIR in "${FOLDERS[@]}"; do
   cd - >/dev/null
 done
 
-if [ ${#PR_LIST[@]} -gt 0 ]; then
+if [ ${#PR_URLS[@]} -gt 0 ]; then
   echo "Created PRs:"
-  for PR_JSON in "${PR_LIST[@]}"; do
-    TITLE=$(echo "$PR_JSON" | jq -r '.title')
-    URL=$(echo "$PR_JSON" | jq -r '.url')
-    echo "PR Title: $TITLE"
-    echo "$URL"
-    echo ""
+  for PR_URL in "${PR_URLS[@]}"; do
+    printf 'PR Title: %s\n%s\n\n' "$PR_TITLE" "$PR_URL"
   done
 fi
 
