@@ -3,18 +3,22 @@ set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+trap 'command -p rm -rf "$tmp"' EXIT
 export HOME="$tmp/home"
+export PRUNE_LOG="$tmp/prune.log"
 mkdir -p "$HOME/gh_personal/archived" "$HOME/gh_personal/stale" "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
 
 cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 if [[ "$*" == *user/orgs* ]]; then
+  if [[ "${INCLUDE_ORG:-0}" == 1 ]]; then
+    printf 'example-org\n'
+  fi
   exit 0
 fi
 printf 'git@github.com:example/archived.git\ttrue\n'
-if [[ "${FAIL_LIST:-0}" == 1 ]]; then
+if [[ "${FAIL_LIST:-0}" == 1 || ( "${FAIL_PERSONAL:-0}" == 1 && "$*" == *user/repos* ) ]]; then
   exit 1
 fi
 STUB
@@ -23,6 +27,13 @@ cat > "$tmp/bin/git" <<'STUB'
 exit 0
 STUB
 cp "$tmp/bin/git" "$tmp/bin/parallel"
+cat > "$tmp/bin/rm" <<'STUB'
+#!/usr/bin/env bash
+[[ "$1" == -rf ]] || exit 2
+shift
+[[ "${1:-}" != -- ]] || shift
+printf '%s\n' "$@" >> "$PRUNE_LOG"
+STUB
 chmod +x "$tmp/bin/"*
 
 # A partially returned inventory must not authorize any deletions.
@@ -30,16 +41,17 @@ if FAIL_LIST=1 bash "$root/gh-sync.sh" --remove-inexistent > "$tmp/output" 2>&1;
   echo 'Expected failed inventory to exit nonzero' >&2
   exit 1
 fi
-[[ -d "$HOME/gh_personal/archived" && -d "$HOME/gh_personal/stale" ]]
+[[ ! -e "$PRUNE_LOG" ]]
 
 # Archive filtering affects cloning, not remote existence.
 bash "$root/gh-sync.sh" --remove-inexistent > "$tmp/output" 2>&1
-[[ -d "$HOME/gh_personal/archived" && ! -d "$HOME/gh_personal/stale" ]]
+printf '%s\n' "$HOME/gh_personal/stale/" > "$tmp/expected-prune"
+diff -u "$tmp/expected-prune" "$PRUNE_LOG"
 
 # Dry-run leaves absent repositories intact and reports them.
-mkdir "$HOME/gh_personal/stale"
+: > "$PRUNE_LOG"
 bash "$root/gh-sync.sh" > "$tmp/output" 2>&1
-[[ -d "$HOME/gh_personal/stale" ]]
+[[ ! -s "$PRUNE_LOG" ]]
 grep -F '[dry-run] Would remove local folder not found on remote:' "$tmp/output"
 
 # A blocked destination must not clone into the directory the user launched from.
@@ -56,3 +68,20 @@ fi
 [[ "$status" -ne 0 ]]
 grep -F "Unable to prepare repository directory: $blocked_home/gh_personal" "$tmp/output"
 grep -Fx 'keep this file' "$blocked_home/gh_personal"
+
+# A later account failure must not prune even an earlier, complete inventory.
+mkdir -p "$HOME/gh_example-org/stale" "$HOME/gh_example-org/archived"
+if INCLUDE_ORG=1 FAIL_PERSONAL=1 bash "$root/gh-sync.sh" --remove-inexistent > "$tmp/output" 2>&1; then
+  echo 'Expected a later inventory failure to exit nonzero' >&2
+  exit 1
+fi
+grep -F 'Unable to retrieve complete repository inventory: https://api.github.com/user/repos' "$tmp/output"
+if [[ -s "$PRUNE_LOG" ]]; then
+  echo 'Unexpected prune before all inventory requests succeeded' >&2
+  exit 1
+fi
+
+# Once all inventories are complete, prune only the stale folders in both homes.
+INCLUDE_ORG=1 bash "$root/gh-sync.sh" --remove-inexistent > "$tmp/output" 2>&1
+printf '%s\n' "$HOME/gh_example-org/stale/" "$HOME/gh_personal/stale/" > "$tmp/expected-prune"
+diff -u "$tmp/expected-prune" "$PRUNE_LOG"
