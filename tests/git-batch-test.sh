@@ -4,11 +4,11 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'command -p rm -rf "$tmp"' EXIT
-export HOME="$tmp/home" BATCH_REPO="$tmp/repo" GIT_LOG="$tmp/git.log" FORBIDDEN_LOG="$tmp/forbidden.log"
+export HOME="$tmp/home" BATCH_REPO="$tmp/repo with spaces" GIT_LOG="$tmp/git.log" FORBIDDEN_LOG="$tmp/forbidden.log"
 mkdir -p "$HOME" "$BATCH_REPO/.git" "$tmp/bin"
 cp "$root/git-batch.sh" "$tmp/git-batch.sh"
-printf 'synthetic input\n' > "$tmp/input.txt"
-jq -n --arg repo "$BATCH_REPO" --arg source "$tmp/input.txt" '{
+printf 'synthetic input\n' > "$tmp/input with spaces.txt"
+jq -n --arg repo "$BATCH_REPO" --arg source "$tmp/input with spaces.txt" '{
   folders: [$repo], mkdir_path: "", copy_sources: [$source], copy_dest: ".",
   branch_name: "test-branch", commit_msg: "fixture", pr_title: "fixture",
   pr_body: "fixture", processed_repos: []
@@ -83,4 +83,21 @@ printf '%s\n' "-C $BATCH_REPO status --porcelain" \
   "-C $BATCH_REPO log --oneline origin/main..HEAD" \
   "symbolic-ref refs/remotes/origin/HEAD" "checkout main" > "$tmp/expected-clean"
 diff -u "$tmp/expected-clean" "$GIT_LOG"
+cmp "$tmp/original-state.json" "$tmp/state.json"
+
+# A completed name sharing a prefix with a pending name must not hide that pending target.
+pending="$tmp/unfinished"
+jq --arg pending "$pending" '.folders = [$pending] | .processed_repos = [($pending + " completed")]' \
+  "$tmp/original-state.json" > "$tmp/state.json"
+cp "$tmp/state.json" "$tmp/pending-state.json"
+run_batch clean resume
+[[ "$status" -eq 1 && ! -s "$GIT_LOG" ]]
+grep -Fx "$pending" "$tmp/output"
+cmp "$tmp/pending-state.json" "$tmp/state.json"
+
+# An exact previously completed path (including spaces) still exits without starting work.
+jq '.processed_repos = .folders' "$tmp/original-state.json" > "$tmp/state.json"
+run_batch clean resume
+[[ "$status" -eq 0 && ! -s "$GIT_LOG" ]]
+grep -Fx 'All target folders have already been processed.' "$tmp/output"
 [[ ! -e "$FORBIDDEN_LOG" ]]
