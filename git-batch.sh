@@ -58,6 +58,15 @@ repo_is_clean() {
   [[ -z "$worktree_status" ]]
 }
 
+repo_has_no_unpushed_commits() {
+  local unpushed
+  if ! unpushed=$(git -C "$1" log --oneline "origin/$2..HEAD"); then
+    printf 'Unable to check for unpushed commits in %s.\n' "$1" >&2
+    return 1
+  fi
+  [[ -z "$unpushed" ]]
+}
+
 load_state_list() {
   local values
   values=$(jq -r --arg key "$1" '.[$key][]' "$STATE_FILE") || return
@@ -122,7 +131,7 @@ if [ $# -eq 1 ]; then
       # Detect default branch
       DEFAULT_BRANCH=$(git -C "$DIR" symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@' || echo "main")
       # Check for unpushed commits
-      if [ -n "$(git -C "$DIR" log --oneline origin/"$DEFAULT_BRANCH"..HEAD 2>/dev/null)" ]; then
+      if ! repo_has_no_unpushed_commits "$DIR" "$DEFAULT_BRANCH"; then
         INVALID+=("$DIR")
         continue
       fi
@@ -205,7 +214,7 @@ if [ $# -eq 0 ]; then
       # Detect default branch
       DEFAULT_BRANCH=$(git -C "$DIR" symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@' || echo "main")
       # Check for unpushed commits
-      if [ -n "$(git -C "$DIR" log --oneline origin/"$DEFAULT_BRANCH"..HEAD 2>/dev/null)" ]; then
+      if ! repo_has_no_unpushed_commits "$DIR" "$DEFAULT_BRANCH"; then
         INVALID+=("$DIR")
         continue
       fi

@@ -29,7 +29,13 @@ case "$*" in
   "-C $BATCH_REPO symbolic-ref refs/remotes/origin/HEAD"|"symbolic-ref refs/remotes/origin/HEAD")
     printf '%s\n' 'refs/remotes/origin/main'
     ;;
-  "-C $BATCH_REPO log --oneline origin/main..HEAD") ;;
+  "-C $BATCH_REPO log --oneline origin/main..HEAD")
+    case "${LOG_MODE:-empty}" in
+      unreadable) printf '%s\n' 'Synthetic commit log read error' >&2; exit 72 ;;
+      commits) printf '%s\n' 'abcdef1 local commit' ;;
+      empty) ;;
+    esac
+    ;;
   "checkout main") [[ -n ${CREATE_MODE:-} ]] || exit 73 ;;
   "pull"|"checkout test-branch"|"add ."|"commit --allow-empty -m fixture"|"push origin test-branch")
     [[ -n ${CREATE_MODE:-} ]] || exit 99
@@ -67,7 +73,7 @@ run_batch() {
   fi
   : > "$GIT_LOG"
   status=0
-  (cd "$tmp" && PATH="$tmp/bin:$PATH" STATUS_MODE="$mode" bash git-batch.sh "${args[@]}") \
+  (cd "$tmp" && PATH="$tmp/bin:$PATH" STATUS_MODE="$mode" LOG_MODE="${3:-empty}" bash git-batch.sh "${args[@]}") \
     < "$tmp/targets" > "$tmp/output" 2> "$tmp/error" || status=$?
 }
 
@@ -85,6 +91,31 @@ for workflow in new resume; do
   [[ "$status" -eq 1 && ! -s "$tmp/error" ]]
   diff -u "$tmp/expected-git" "$GIT_LOG"
   cmp "$tmp/original-state.json" "$tmp/state.json"
+done
+
+# Neither an unreadable history nor detected local commits may start the batch
+# or replace a preexisting state file (compare bytes, not just JSON values).
+printf '%s\n' 'Existing default state' > "$tmp/git-batch-state.json"
+cp "$tmp/git-batch-state.json" "$tmp/preflight-default-state"
+jq -c . "$tmp/original-state.json" > "$tmp/state.json"
+cp "$tmp/state.json" "$tmp/preflight-resume-state"
+printf '%s\n' "-C $BATCH_REPO status --porcelain" \
+  "-C $BATCH_REPO symbolic-ref refs/remotes/origin/HEAD" \
+  "-C $BATCH_REPO log --oneline origin/main..HEAD" > "$tmp/expected-preflight"
+for workflow in new resume; do
+  for log_mode in unreadable commits; do
+    run_batch clean "$workflow" "$log_mode"
+    [[ "$status" -eq 1 && ! -e "$FORBIDDEN_LOG" ]]
+    diff -u "$tmp/expected-preflight" "$GIT_LOG"
+    cmp "$tmp/preflight-default-state" "$tmp/git-batch-state.json"
+    cmp "$tmp/preflight-resume-state" "$tmp/state.json"
+    if [[ "$log_mode" == unreadable ]]; then
+      grep -Fx "Unable to check for unpushed commits in $BATCH_REPO." "$tmp/error"
+      grep -Fx 'Synthetic commit log read error' "$tmp/error"
+    else
+      [[ ! -s "$tmp/error" ]]
+    fi
+  done
 done
 
 # Write compact JSON first so byte-for-byte equality with the original
