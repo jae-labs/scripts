@@ -62,16 +62,23 @@ clone_repos() {
   mkdir -p "$target_dir"
   cd "$target_dir"
 
+  local inventory
+  if ! inventory=$(fetch_github_repos "$api_url"); then
+    echo "Unable to retrieve complete repository inventory: $api_url" >&2
+    return 1
+  fi
+
   local -a repo_urls=()
   local -a remote_names=()
   while IFS=$'\t' read -r url archived; do
+    [[ -n "$url" ]] || continue
+    local name
+    name=$(echo "$url" | awk -F ":" '{ print $2}' | awk -F "/" '{ print $2 }' | sed 's/.git$//g')
+    remote_names+=("$name")
     if [[ "$include_archived" == "--include-archived" || "$archived" == "false" ]]; then
       repo_urls+=("$url")
-      local name
-      name=$(echo "$url" | awk -F ":" '{ print $2}' | awk -F "/" '{ print $2 }' | sed 's/.git$//g')
-      remote_names+=("$name")
     fi
-  done < <(fetch_github_repos "$api_url")
+  done <<< "$inventory"
   for repo_url in "${repo_urls[@]}"; do
     local folder
     folder=$(echo "$repo_url" | awk -F ":" '{ print $2}' | awk -F "/" '{ print $2 }' | sed 's/.git$//g')
@@ -122,19 +129,19 @@ done
 
 # Fetch all organizations the user is part of
 echo "Discovering GitHub organizations..."
-ORGS=$(gh api --paginate user/orgs --jq '.[].login')
+ORGS=$(gh api --paginate user/orgs --jq '.[].login') || exit 1
 
 # Clone org repositories
 declare -a ORG_FOLDERS=()
 
 for org in $ORGS; do
   echo "Found organization: $org"
-  clone_repos "https://api.github.com/orgs/$org/repos" "${HOME}/gh_${org}" "$INCLUDE_ARCHIVED" "$REMOVE_INEXISTENT"
+  clone_repos "https://api.github.com/orgs/$org/repos" "${HOME}/gh_${org}" "$INCLUDE_ARCHIVED" "$REMOVE_INEXISTENT" || exit 1
   ORG_FOLDERS+=("${HOME}/gh_${org}")
 done
 
 # Use authenticated /user/repos so private personal repos are included; limit to repos you own
-clone_repos "https://api.github.com/user/repos?visibility=all&affiliation=owner" "${HOME}/gh_personal" "$INCLUDE_ARCHIVED" "$REMOVE_INEXISTENT"
+clone_repos "https://api.github.com/user/repos?visibility=all&affiliation=owner" "${HOME}/gh_personal" "$INCLUDE_ARCHIVED" "$REMOVE_INEXISTENT" || exit 1
 
 echo ""
 echo ">>> GIT Pulling..."

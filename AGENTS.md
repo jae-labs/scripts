@@ -5,6 +5,7 @@
 - Operational shell scripts for GitHub repository management (`gh-sync.sh`, `git-batch.sh`, `gh-fork-mirror-releases.sh`).
 
 ## Commands
+- `make ci` — run isolated shell regression tests with stubbed GitHub and Git commands
 
 - `shfmt -d *.sh` — check shell formatting
 - `shellcheck *.sh` — lint shell scripts
