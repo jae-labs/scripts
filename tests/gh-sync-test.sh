@@ -41,3 +41,18 @@ mkdir "$HOME/gh_personal/stale"
 bash "$root/gh-sync.sh" > "$tmp/output" 2>&1
 [[ -d "$HOME/gh_personal/stale" ]]
 grep -F '[dry-run] Would remove local folder not found on remote:' "$tmp/output"
+
+# A blocked destination must not clone into the directory the user launched from.
+blocked_home="$tmp/blocked-home"
+launch_dir="$tmp/launch"
+mkdir -p "$blocked_home" "$launch_dir"
+printf 'keep this file\n' > "$blocked_home/gh_personal"
+status=0
+(cd "$launch_dir" && HOME="$blocked_home" bash "$root/gh-sync.sh" --include-archived) > "$tmp/output" 2>&1 || status=$?
+if [[ -e "$launch_dir/archived" ]]; then
+  echo 'Sync created a repository directory outside its destination' >&2
+  exit 1
+fi
+[[ "$status" -ne 0 ]]
+grep -F "Unable to prepare repository directory: $blocked_home/gh_personal" "$tmp/output"
+grep -Fx 'keep this file' "$blocked_home/gh_personal"

@@ -59,8 +59,10 @@ clone_repos() {
   local remove_inexistent=$4  # pass "--remove-inexistent" to delete; omit for dry-run
 
   echo "Cloning repos from $api_url to $target_dir"
-  mkdir -p "$target_dir"
-  cd "$target_dir"
+  if ! mkdir -p "$target_dir" || ! cd "$target_dir"; then
+    echo "Unable to prepare repository directory: $target_dir" >&2
+    return 1
+  fi
 
   local inventory
   if ! inventory=$(fetch_github_repos "$api_url"); then
