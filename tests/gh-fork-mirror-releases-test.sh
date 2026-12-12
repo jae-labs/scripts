@@ -45,7 +45,11 @@ esac
 STUB
 cat > "$tmp/bin/mkdir" <<'STUB'
 #!/usr/bin/env bash
-printf '%s\n' "${0##*/}" >> "$COMMAND_LOG"
+{
+  printf '%s' "${0##*/}"
+  printf ' <%s>' "$@"
+  printf '\n'
+} >> "$COMMAND_LOG"
 STUB
 cp "$tmp/bin/mkdir" "$tmp/bin/rm"
 chmod +x "$tmp/bin/"*
@@ -60,5 +64,11 @@ run_inventory() {
 run_inventory
 [[ "$status" -eq 0 && ! -s "$tmp/error" ]]
 grep -Fx "Done! All releases mirrored and 'latest' is set correctly." "$tmp/output"
-printf '%s\n' list mkdir existing edit rm > "$tmp/expected"
+cat > "$tmp/expected" <<'EXPECTED'
+list
+mkdir <-p> <temp_mirror_assets>
+existing
+edit
+rm <-rf> <temp_mirror_assets> <release_meta.json> <release_notes.txt>
+EXPECTED
 diff -u "$tmp/expected" "$COMMAND_LOG"
