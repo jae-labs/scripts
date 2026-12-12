@@ -117,8 +117,13 @@ done
 # 3. Final Step: Restore the correct 'Latest' tag
 echo "------------------------------------------------"
 echo "Fixing 'Latest' tag to point to $TRUE_LATEST..."
-gh release edit "$TRUE_LATEST" -R "$FORK" --latest
+latest_status=0
+gh release edit "$TRUE_LATEST" -R "$FORK" --latest || latest_status=$?
 
 # Cleanup
 rm -rf temp_mirror_assets release_meta.json release_notes.txt
+if [ "$latest_status" -ne 0 ]; then
+  printf 'Unable to set the latest release to %s on %s.\n' "$TRUE_LATEST" "$FORK" >&2
+  exit "$latest_status"
+fi
 echo "Done! All releases mirrored and 'latest' is set correctly."

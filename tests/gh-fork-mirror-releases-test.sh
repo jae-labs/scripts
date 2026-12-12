@@ -70,6 +70,10 @@ case "$*" in
     ;;
   'release edit v1.0.0 -R fixture/fork --latest')
     printf '%s\n' 'edit' >> "$COMMAND_LOG"
+    if [[ "$EDIT_MODE" == refused ]]; then
+      printf '%s\n' 'fixture: update latest refused' >&2
+      exit 74
+    fi
     ;;
   *)
     printf 'unexpected gh: %s\n' "$*" >> "$COMMAND_LOG"
@@ -87,7 +91,7 @@ chmod +x "$tmp/bin/"*
 run_inventory() {
   : > "$COMMAND_LOG"
   status=0
-  (cd "$tmp" && LIST_MODE="$1" PATH="$tmp/bin:$PATH" bash "$root/gh-fork-mirror-releases.sh") \
+  (cd "$tmp" && LIST_MODE="$1" EDIT_MODE="${2:-success}" PATH="$tmp/bin:$PATH" bash "$root/gh-fork-mirror-releases.sh") \
     > "$tmp/output" 2> "$tmp/error" || status=$?
 }
 
@@ -102,4 +106,16 @@ run_inventory complete
 [[ "$status" -eq 0 && ! -s "$tmp/error" ]]
 grep -Fx "Done! All releases mirrored and 'latest' is set correctly." "$tmp/output"
 printf '%s\n' list mkdir existing edit rm > "$tmp/expected"
+diff -u "$tmp/expected" "$COMMAND_LOG"
+
+# A refused edit must still clean up, not retry and not claim success.
+run_inventory complete refused
+if [[ "$status" -ne 74 ]]; then
+  printf 'Failed latest edit returned status %s, expected 74.\n' "$status" >&2
+  cat "$tmp/output" >&2
+  exit 1
+fi
+grep -Fx 'fixture: update latest refused' "$tmp/error"
+grep -Fx 'Unable to set the latest release to v1.0.0 on fixture/fork.' "$tmp/error"
+! grep -Fq 'Done!' "$tmp/output"
 diff -u "$tmp/expected" "$COMMAND_LOG"
