@@ -24,7 +24,7 @@ Operational shell scripts for managing GitHub repositories across personal accou
 
 `git-batch.sh` rejects a target if it cannot verify that its worktree is clean, both on a new run and when resuming.
 
-When `git-batch.sh` resumes a batch, it preserves spaces in saved repository and source paths and skips only exact completed paths.
+When `git-batch.sh` resumes a batch, it preserves spaces in saved repository and source paths and skips only exact completed paths. The supplied state file is read and updated at the same path. The final summary uses the requested title and the URL returned by GitHub CLI when creating each pull request. A failed creation or missing URL leaves that repository incomplete.
 
 `gh-fork-mirror-releases.sh --help` displays usage without touching Git or GitHub. All other arguments are rejected before repository detection.
 

@@ -30,17 +30,30 @@ case "$*" in
     printf '%s\n' 'refs/remotes/origin/main'
     ;;
   "-C $BATCH_REPO log --oneline origin/main..HEAD") ;;
-  "checkout main") exit 73 ;;
+  "checkout main") [[ -n ${CREATE_MODE:-} ]] || exit 73 ;;
+  "pull"|"checkout test-branch"|"add ."|"commit --allow-empty -m fixture"|"push origin test-branch")
+    [[ -n ${CREATE_MODE:-} ]] || exit 99
+    ;;
   *) exit 99 ;;
 esac
 STUB
 cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
-printf '%s\n' gh >> "$FORBIDDEN_LOG"
+if [[ "$*" == "pr create --title fixture --body fixture --base main --head test-branch" ]]; then
+  case "${CREATE_MODE:-}" in
+    success) printf '%s\n' "$FIXTURE_PR_URL"; exit 0 ;;
+    empty) exit 0 ;;
+    failed) printf '%s\n' "$FIXTURE_PR_URL"; exit 74 ;;
+  esac
+fi
+printf '%s\n' "gh $*" >> "$FORBIDDEN_LOG"
 exit 99
 STUB
 cat > "$tmp/bin/cp" <<'STUB'
 #!/usr/bin/env bash
+if [[ -n ${CREATE_MODE:-} && $# -eq 3 && $1 == -R && $2 == "${HOME%/home}/input with spaces.txt" && $3 == . ]]; then
+  exit 0
+fi
 printf '%s\n' cp >> "$FORBIDDEN_LOG"
 exit 99
 STUB
@@ -109,6 +122,52 @@ run_batch clean resume
 [[ "$status" -eq 0 && ! -s "$GIT_LOG" ]]
 grep -Fx 'All target folders have already been processed.' "$tmp/output"
 [[ ! -e "$FORBIDDEN_LOG" ]]
+
+# Creating a PR must not depend on looking it up immediately afterward.
+export FIXTURE_PR_URL=https://example.invalid/fixture/repo/pull/42
+cp "$tmp/original-state.json" "$tmp/state.json"
+CREATE_MODE=success run_batch clean resume
+if [[ "$status" -ne 0 ]]; then
+  printf 'Batch exited %s after successful creation\n' "$status" >&2
+  if [[ -f "$FORBIDDEN_LOG" ]]; then
+    cat "$FORBIDDEN_LOG" >&2
+  fi
+  exit 1
+fi
+[[ ! -s "$tmp/error" && ! -e "$FORBIDDEN_LOG" && ! -e "$BATCH_REPO/state.json" ]]
+printf 'Created PRs:\nPR Title: fixture\n%s\n\nAll done.\n' "$FIXTURE_PR_URL" > "$tmp/expected-summary"
+tail -n 5 "$tmp/output" > "$tmp/actual-summary"
+diff -u "$tmp/expected-summary" "$tmp/actual-summary"
+jq -e '.processed_repos == .folders' "$tmp/state.json" > /dev/null
+
+# A relative or absolute explicit state path must round-trip from another
+# invocation directory, not from the script's or the target's directory.
+mkdir "$tmp/launch"
+for state_arg in 'custom state.json' "$tmp/launch/custom state.json"; do
+  cp "$tmp/original-state.json" "$tmp/launch/custom state.json"
+  (cd "$tmp/launch" && PATH="$tmp/bin:$PATH" STATUS_MODE=clean CREATE_MODE=success \
+    bash ../git-batch.sh "$state_arg") > "$tmp/output" 2> "$tmp/error"
+  [[ ! -s "$tmp/error" && ! -e "$FORBIDDEN_LOG" ]]
+  jq -e '.processed_repos == .folders' "$tmp/launch/custom state.json" > /dev/null
+  [[ ! -e "$BATCH_REPO/custom state.json" && ! -e "$tmp/custom state.json" ]]
+done
+
+for result in failed empty; do
+  cp "$tmp/original-state.json" "$tmp/state.json"
+  CREATE_MODE="$result" run_batch clean resume
+  [[ ! -e "$FORBIDDEN_LOG" && ! -e "$BATCH_REPO/state.json" ]]
+  if [[ "$result" == failed ]]; then
+    [[ "$status" -eq 74 ]]
+  else
+    [[ "$status" -eq 1 ]]
+    grep -Fx "GitHub CLI returned no pull request URL for $BATCH_REPO." "$tmp/error"
+  fi
+  if grep -F -e 'Created PRs:' -e "$FIXTURE_PR_URL" -e 'All done.' "$tmp/output"; then
+    echo "Unexpected success summary for $result PR creation" >&2
+    exit 1
+  fi
+  jq -e '.processed_repos == []' "$tmp/state.json" > /dev/null
+done
 
 # Argument errors and help must not read or replace an existing state file.
 printf '%s\n' 'existing batch state must be preserved' > "$tmp/git-batch-state.json"
