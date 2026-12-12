@@ -18,6 +18,10 @@
 - All code changes must go through a pull request with passing CI checks; merge only after CI passes.
 - Every time code changes, scan and update affected docs, tests, and CI workflows in the same change.
 
+## Testing
+
+Follow the [JAE Labs testing guidelines](https://github.com/jae-labs/.github/blob/main/AGENTS.md#testing).
+
 ## Engineering Principles & Org Standards
 
 This repository follows the shared `jae-labs` engineering principles and baseline standards:
