@@ -7,11 +7,13 @@ trap 'command -p rm -rf "$tmp"' EXIT
 export HOME="$tmp/home"
 export PRUNE_LOG="$tmp/prune.log"
 export PULL_LOG="$tmp/pull.log"
+export GH_CALL_LOG="$tmp/gh-calls.log"
 mkdir -p "$HOME/gh_personal/archived" "$HOME/gh_personal/stale" "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
 
 cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
+touch "$GH_CALL_LOG"
 if [[ "$*" == *user/orgs* ]]; then
   if [[ "${INCLUDE_ORG:-0}" == 1 ]]; then
     printf 'example-org\n'
@@ -58,6 +60,22 @@ shift
 printf '%s\n' "$@" >> "$PRUNE_LOG"
 STUB
 chmod +x "$tmp/bin/"*
+
+# Reject unrecognized arguments before talking to GitHub or applying valid flags.
+status=0
+bash "$root/gh-sync.sh" --remove-inexistent --remove-inexistant \
+  > "$tmp/output" 2> "$tmp/error" || status=$?
+if [[ "$status" -ne 2 ]]; then
+  echo "Expected unknown option to exit 2, got $status" >&2
+  exit 1
+fi
+grep -F 'Unknown option: --remove-inexistant' "$tmp/error"
+[[ ! -e "$GH_CALL_LOG" && ! -e "$PRUNE_LOG" && ! -e "$PULL_LOG" ]]
+
+# Help remains a local operation.
+bash "$root/gh-sync.sh" --help > "$tmp/output"
+grep -F 'Usage:' "$tmp/output"
+[[ ! -e "$GH_CALL_LOG" ]]
 
 # A partially returned inventory must not authorize any deletions.
 if FAIL_LIST=1 bash "$root/gh-sync.sh" --remove-inexistent > "$tmp/output" 2>&1; then

@@ -118,21 +118,32 @@ clone_repos() {
   done
 }
 
-# Parse arguments
+# Validate all options before contacting GitHub or applying any of them.
 INCLUDE_ARCHIVED=""
 REMOVE_INEXISTENT=""
+SHOW_HELP=""
 for arg in "$@"; do
-  if [[ "$arg" == "-h" || "$arg" == "--help" ]]; then
-    show_help
-    exit 0
-  fi
-  if [[ "$arg" == "--include-archived" ]]; then
-    INCLUDE_ARCHIVED="--include-archived"
-  fi
-  if [[ "$arg" == "--remove-inexistent" ]]; then
-    REMOVE_INEXISTENT="--remove-inexistent"
-  fi
+  case "$arg" in
+    -h|--help)
+      SHOW_HELP="yes"
+      ;;
+    --include-archived)
+      INCLUDE_ARCHIVED="--include-archived"
+      ;;
+    --remove-inexistent)
+      REMOVE_INEXISTENT="--remove-inexistent"
+      ;;
+    *)
+      printf 'Unknown option: %s\n' "$arg" >&2
+      printf 'Run %s --help for supported options.\n' "$(basename "$0")" >&2
+      exit 2
+      ;;
+  esac
 done
+if [[ -n "$SHOW_HELP" ]]; then
+  show_help
+  exit 0
+fi
 
 # Fetch all organizations the user is part of
 echo "Discovering GitHub organizations..."
