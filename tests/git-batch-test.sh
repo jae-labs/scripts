@@ -74,7 +74,13 @@ for workflow in new resume; do
   cmp "$tmp/original-state.json" "$tmp/state.json"
 done
 
-# A clean worktree still reaches the normal checkout; the fixture stops there.
+# Write compact JSON first so byte-for-byte equality with the original
+# confirms that save_state actually ran before the stub stops at checkout.
+jq -c . "$tmp/original-state.json" > "$tmp/state.json"
+if cmp -s "$tmp/original-state.json" "$tmp/state.json"; then
+  echo 'Expected compact fixture and rewritten state to differ' >&2
+  exit 1
+fi
 run_batch clean resume
 [[ "$status" -eq 73 && ! -s "$tmp/error" ]]
 grep -Fx "Checking out main..." "$tmp/output"
@@ -84,6 +90,8 @@ printf '%s\n' "-C $BATCH_REPO status --porcelain" \
   "symbolic-ref refs/remotes/origin/HEAD" "checkout main" > "$tmp/expected-clean"
 diff -u "$tmp/expected-clean" "$GIT_LOG"
 cmp "$tmp/original-state.json" "$tmp/state.json"
+jq -e --arg source "$tmp/input with spaces.txt" \
+  '.copy_sources == [$source] and .processed_repos == []' "$tmp/state.json" > /dev/null
 
 # A completed name sharing a prefix with a pending name must not hide that pending target.
 pending="$tmp/unfinished"
