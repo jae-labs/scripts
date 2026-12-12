@@ -18,7 +18,7 @@ Operational shell scripts for managing GitHub repositories across personal accou
 | `git-batch.sh` | Pulls default branches, copies files, creates branches, commits, pushes, and opens PRs across multiple repos (with resumable JSON state) | `./git-batch.sh [state_file]` |
 | `gh-fork-mirror-releases.sh` | Mirrors missing releases, assets, and release notes from an upstream repository to the current fork and updates the `latest` tag | `./gh-fork-mirror-releases.sh` |
 
-`gh-sync.sh` aborts if it cannot prepare a repository destination; it does not fall back to the current working directory. With `--remove-inexistent`, it waits for all organization and personal inventories before deleting any folders.
+`gh-sync.sh` aborts if it cannot prepare a repository destination; it does not fall back to the current working directory. With `--remove-inexistent`, it waits for all organization and personal inventories before deleting any folders. If repository setup fails, it reports the failure and tries the other clones, then exits nonzero without removing folders or pulling existing checkouts.
 
 ## Requirements
 

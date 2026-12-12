@@ -83,10 +83,21 @@ clone_repos() {
   for repo_url in "${repo_urls[@]}"; do
     local folder
     folder=$(echo "$repo_url" | awk -F ":" '{ print $2}' | awk -F "/" '{ print $2 }' | sed 's/.git$//g')
-    mkdir -p "$folder"
     echo "$repo_url"
-    if ! git clone "$repo_url" "$folder" 2>&1 | grep -v "already exists and is not an empty directory"; then
-      :
+    if [[ -L "$folder" || -L "$folder/.git" ]]; then
+      echo "Unable to use symlinked repository destination: $folder" >&2
+      CLONE_FAILED=1
+      continue
+    fi
+    local checkout_root
+    if [[ -d "$folder/.git" || -f "$folder/.git" ]] &&
+      checkout_root=$(git -C "$folder" rev-parse --show-toplevel 2>/dev/null) &&
+      [[ "$checkout_root" -ef "$folder" ]]; then
+      continue
+    fi
+    if ! git clone "$repo_url" "$folder"; then
+      echo "Unable to clone repository: $repo_url" >&2
+      CLONE_FAILED=1
     fi
   done
 
@@ -130,6 +141,7 @@ ORGS=$(gh api --paginate user/orgs --jq '.[].login') || exit 1
 # Clone repositories and collect stale folders without pruning yet.
 declare -a ORG_FOLDERS=()
 declare -a STALE_FOLDERS=()
+CLONE_FAILED=0
 
 for org in $ORGS; do
   echo "Found organization: $org"
@@ -139,6 +151,12 @@ done
 
 # Use authenticated /user/repos so private personal repos are included; limit to repos you own
 clone_repos "https://api.github.com/user/repos?visibility=all&affiliation=owner" "${HOME}/gh_personal" "$INCLUDE_ARCHIVED" || exit 1
+
+# Do not prune or traverse incomplete repository targets after a setup failure.
+if [[ "$CLONE_FAILED" -ne 0 ]]; then
+  echo "Skipping cleanup and pulls because repository setup failed." >&2
+  exit "$CLONE_FAILED"
+fi
 
 # No folder may be removed until all organization and personal inventories succeed.
 for local_dir in "${STALE_FOLDERS[@]}"; do

@@ -6,6 +6,7 @@ tmp=$(mktemp -d)
 trap 'command -p rm -rf "$tmp"' EXIT
 export HOME="$tmp/home"
 export PRUNE_LOG="$tmp/prune.log"
+export PULL_LOG="$tmp/pull.log"
 mkdir -p "$HOME/gh_personal/archived" "$HOME/gh_personal/stale" "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
 
@@ -18,15 +19,37 @@ if [[ "$*" == *user/orgs* ]]; then
   exit 0
 fi
 printf 'git@github.com:example/archived.git\ttrue\n'
+if [[ "${FAIL_CLONE:-0}" == 1 ]]; then
+  printf 'git@github.com:example/%s.git\tfalse\n' broken existing occupied malformed linked healthy
+fi
 if [[ "${FAIL_LIST:-0}" == 1 || ( "${FAIL_PERSONAL:-0}" == 1 && "$*" == *user/repos* ) ]]; then
   exit 1
 fi
 STUB
 cat > "$tmp/bin/git" <<'STUB'
 #!/usr/bin/env bash
+if [[ "${FAIL_CLONE:-0}" == 1 ]]; then
+  if [[ "$1" == -C && "$3" == rev-parse ]]; then
+    [[ "$2" == existing ]] || exit 1
+    printf '%s\n' "$PWD/$2"
+    exit 0
+  fi
+  if [[ "$1" == clone ]]; then
+    printf '%s\n' "$3" >> "$CLONE_LOG"
+    case "$3" in
+      broken|occupied|malformed)
+        echo 'fixture: clone could not finish' >&2
+        exit 1
+        ;;
+    esac
+  fi
+fi
 exit 0
 STUB
-cp "$tmp/bin/git" "$tmp/bin/parallel"
+cat > "$tmp/bin/parallel" <<'STUB'
+#!/usr/bin/env bash
+touch "$PULL_LOG"
+STUB
 cat > "$tmp/bin/rm" <<'STUB'
 #!/usr/bin/env bash
 [[ "$1" == -rf ]] || exit 2
@@ -82,6 +105,32 @@ if [[ -s "$PRUNE_LOG" ]]; then
 fi
 
 # Once all inventories are complete, prune only the stale folders in both homes.
+command -p rm -f "$PULL_LOG"
 INCLUDE_ORG=1 bash "$root/gh-sync.sh" --remove-inexistent > "$tmp/output" 2>&1
 printf '%s\n' "$HOME/gh_example-org/stale/" "$HOME/gh_personal/stale/" > "$tmp/expected-prune"
 diff -u "$tmp/expected-prune" "$PRUNE_LOG"
+
+[[ -e "$PULL_LOG" ]]
+
+# Clone failures must be visible to callers without abandoning later clone attempts.
+export CLONE_LOG="$tmp/clone.log"
+command -p rm -f "$PULL_LOG"
+: > "$PRUNE_LOG"
+mkdir -p "$HOME/gh_personal/"{existing/.git,occupied,malformed/.git,linked}
+printf 'leave existing content alone\n' > "$HOME/gh_personal/occupied/keep"
+ln -s ../existing/.git "$HOME/gh_personal/linked/.git"
+if FAIL_CLONE=1 bash "$root/gh-sync.sh" --remove-inexistent > "$tmp/output" 2>&1; then
+  echo 'Expected a clone failure to exit nonzero' >&2
+  exit 1
+fi
+grep -F 'fixture: clone could not finish' "$tmp/output"
+grep -F 'Unable to clone repository: git@github.com:example/broken.git' "$tmp/output"
+grep -F 'Unable to clone repository: git@github.com:example/occupied.git' "$tmp/output"
+grep -F 'Unable to clone repository: git@github.com:example/malformed.git' "$tmp/output"
+grep -F 'Unable to use symlinked repository destination: linked' "$tmp/output"
+grep -F 'Skipping cleanup and pulls because repository setup failed.' "$tmp/output"
+printf 'broken\noccupied\nmalformed\nhealthy\n' > "$tmp/expected-clones"
+diff -u "$tmp/expected-clones" "$CLONE_LOG"
+grep -Fx 'leave existing content alone' "$HOME/gh_personal/occupied/keep"
+[[ ! -s "$PRUNE_LOG" ]]
+[[ ! -e "$PULL_LOG" ]]
