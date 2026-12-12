@@ -38,3 +38,68 @@ run_mirror --help extra
 [[ "$status" -eq 1 && ! -s "$tmp/output" ]]
 grep -Fx 'Unexpected arguments: --help extra' "$tmp/error"
 grep -Fx "$usage" "$tmp/error"
+
+# Simulate ONLY Git/GitHub responses. Neither success nor failure invokes real tools.
+cat > "$tmp/bin/git" <<'STUB'
+#!/usr/bin/env bash
+[[ "$*" == "remote get-url origin" ]] || exit 99
+printf '%s\n' 'https://github.com/fixture/fork'
+STUB
+cat > "$tmp/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  'repo set-default https://github.com/fixture/fork')
+    ;;
+  'repo view --json nameWithOwner -q .nameWithOwner')
+    printf '%s\n' 'fixture/fork'
+    ;;
+  'repo view https://github.com/fixture/fork --json parent -q '*)
+    printf '%s\n' 'fixture/upstream'
+    ;;
+  'release view -R fixture/upstream --json tagName -q .tagName')
+    printf '%s\n' 'v1.0.0'
+    ;;
+  'release list -R fixture/upstream --limit 1000 --json tagName --jq .[].tagName')
+    printf '%s\n' 'list' >> "$COMMAND_LOG"
+    # A failed listing can still return partial results.
+    printf '%s\n' 'v1.0.0'
+    [[ "$LIST_MODE" == complete ]]
+    ;;
+  'release view v1.0.0 -R fixture/fork')
+    printf '%s\n' 'existing' >> "$COMMAND_LOG"
+    ;;
+  'release edit v1.0.0 -R fixture/fork --latest')
+    printf '%s\n' 'edit' >> "$COMMAND_LOG"
+    ;;
+  *)
+    printf 'unexpected gh: %s\n' "$*" >> "$COMMAND_LOG"
+    exit 99
+    ;;
+esac
+STUB
+cat > "$tmp/bin/mkdir" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "${0##*/}" >> "$COMMAND_LOG"
+STUB
+cp "$tmp/bin/mkdir" "$tmp/bin/rm"
+chmod +x "$tmp/bin/"*
+
+run_inventory() {
+  : > "$COMMAND_LOG"
+  status=0
+  (cd "$tmp" && LIST_MODE="$1" PATH="$tmp/bin:$PATH" bash "$root/gh-fork-mirror-releases.sh") \
+    > "$tmp/output" 2> "$tmp/error" || status=$?
+}
+
+run_inventory partial
+[[ "$status" -eq 1 ]]
+grep -Fx 'Unable to list releases from fixture/upstream. No releases were changed.' "$tmp/error"
+! grep -Fq 'Done!' "$tmp/output"
+printf '%s\n' list > "$tmp/expected"
+diff -u "$tmp/expected" "$COMMAND_LOG"
+
+run_inventory complete
+[[ "$status" -eq 0 && ! -s "$tmp/error" ]]
+grep -Fx "Done! All releases mirrored and 'latest' is set correctly." "$tmp/output"
+printf '%s\n' list mkdir existing edit rm > "$tmp/expected"
+diff -u "$tmp/expected" "$COMMAND_LOG"

@@ -66,7 +66,10 @@ TRUE_LATEST=$(gh release view -R "$UPSTREAM" --json tagName -q ".tagName")
 echo "The correct latest tag is: $TRUE_LATEST"
 
 # 2. Get list of ALL tags
-TAGS=$(gh release list -R "$UPSTREAM" --limit 1000 --json tagName --jq '.[].tagName')
+if ! TAGS=$(gh release list -R "$UPSTREAM" --limit 1000 --json tagName --jq '.[].tagName'); then
+  printf 'Unable to list releases from %s. No releases were changed.\n' "$UPSTREAM" >&2
+  exit 1
+fi
 
 mkdir -p temp_mirror_assets
 
