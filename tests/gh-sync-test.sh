@@ -7,6 +7,7 @@ trap 'command -p rm -rf "$tmp"' EXIT
 export HOME="$tmp/home"
 export PRUNE_LOG="$tmp/prune.log"
 export PULL_LOG="$tmp/pull.log"
+export CLONE_LOG="$tmp/clone.log"
 export GH_CALL_LOG="$tmp/gh-calls.log"
 mkdir -p "$HOME/gh_personal/archived" "$HOME/gh_personal/stale" "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
@@ -20,33 +21,19 @@ if [[ "$*" == *user/orgs* ]]; then
   fi
   exit 0
 fi
+printf 'git@github.com:example/active.git\tfalse\n'
 printf 'git@github.com:example/archived.git\ttrue\n'
-if [[ "${FAIL_CLONE:-0}" == 1 ]]; then
-  printf 'git@github.com:example/%s.git\tfalse\n' broken existing occupied malformed linked healthy
-fi
 if [[ "${FAIL_LIST:-0}" == 1 || ( "${FAIL_PERSONAL:-0}" == 1 && "$*" == *user/repos* ) ]]; then
   exit 1
 fi
 STUB
 cat > "$tmp/bin/git" <<'STUB'
 #!/usr/bin/env bash
-if [[ "${FAIL_CLONE:-0}" == 1 ]]; then
-  if [[ "$1" == -C && "$3" == rev-parse ]]; then
-    [[ "$2" == existing ]] || exit 1
-    printf '%s\n' "$PWD/$2"
-    exit 0
-  fi
-  if [[ "$1" == clone ]]; then
-    printf '%s\n' "$3" >> "$CLONE_LOG"
-    case "$3" in
-      broken|occupied|malformed)
-        echo 'fixture: clone could not finish' >&2
-        exit 1
-        ;;
-    esac
-  fi
+if [[ "$#" -ne 3 || "$1" != clone ]]; then
+  printf 'Unexpected git call: %s\n' "$*" >> "$CLONE_LOG"
+  exit 99
 fi
-exit 0
+printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$CLONE_LOG"
 STUB
 cat > "$tmp/bin/parallel" <<'STUB'
 #!/usr/bin/env bash
@@ -73,9 +60,21 @@ if FAIL_LIST=1 bash "$root/gh-sync.sh" --remove-inexistent > "$tmp/output" 2>&1;
 fi
 [[ ! -e "$PRUNE_LOG" ]]
 
-# Archive filtering affects cloning, not remote existence.
+# Clone active repos by default. Archived repos must still count in the
+# inventory so the existing archived folder is never offered for pruning.
+[[ ! -e "$CLONE_LOG" ]]
 bash "$root/gh-sync.sh" --remove-inexistent > "$tmp/output" 2>&1
+printf 'clone\tgit@github.com:example/active.git\tactive\n' > "$tmp/expected-clones"
+diff -u "$tmp/expected-clones" "$CLONE_LOG"
 printf '%s\n' "$HOME/gh_personal/stale/" > "$tmp/expected-prune"
+diff -u "$tmp/expected-prune" "$PRUNE_LOG"
+
+# The same inventory with the flag submits both exact clone commands.
+: > "$CLONE_LOG"
+: > "$PRUNE_LOG"
+bash "$root/gh-sync.sh" --include-archived --remove-inexistent > "$tmp/output" 2>&1
+printf 'clone\tgit@github.com:example/archived.git\tarchived\n' >> "$tmp/expected-clones"
+diff -u "$tmp/expected-clones" "$CLONE_LOG"
 diff -u "$tmp/expected-prune" "$PRUNE_LOG"
 
 # Dry-run leaves absent repositories intact and reports them.
