@@ -29,6 +29,20 @@
 
 set -e
 
+print_usage() {
+  printf 'Usage: %s [state_file]\n' "${0##*/}"
+}
+
+if [ "$#" -gt 1 ]; then
+  printf '%s\n' 'Expected at most one state file.' >&2
+  print_usage >&2
+  exit 2
+fi
+if [ "$#" -eq 1 ] && { [ "$1" = "-h" ] || [ "$1" = "--help" ]; }; then
+  print_usage
+  exit 0
+fi
+
 PR_LIST=()
 
 STATE_FILE="git-batch-state.json"
