@@ -84,7 +84,15 @@ clone_repos() {
     local folder
     folder=$(echo "$repo_url" | awk -F ":" '{ print $2}' | awk -F "/" '{ print $2 }' | sed 's/.git$//g')
     echo "$repo_url"
-    if [[ -d "$folder/.git" || -f "$folder/.git" ]]; then
+    if [[ -L "$folder" || -L "$folder/.git" ]]; then
+      echo "Unable to use symlinked repository destination: $folder" >&2
+      CLONE_FAILED=1
+      continue
+    fi
+    local checkout_root
+    if [[ -d "$folder/.git" || -f "$folder/.git" ]] &&
+      checkout_root=$(git -C "$folder" rev-parse --show-toplevel 2>/dev/null) &&
+      [[ "$checkout_root" -ef "$folder" ]]; then
       continue
     fi
     if ! git clone "$repo_url" "$folder"; then
@@ -144,6 +152,12 @@ done
 # Use authenticated /user/repos so private personal repos are included; limit to repos you own
 clone_repos "https://api.github.com/user/repos?visibility=all&affiliation=owner" "${HOME}/gh_personal" "$INCLUDE_ARCHIVED" || exit 1
 
+# Do not prune or traverse incomplete repository targets after a setup failure.
+if [[ "$CLONE_FAILED" -ne 0 ]]; then
+  echo "Skipping cleanup and pulls because repository setup failed." >&2
+  exit "$CLONE_FAILED"
+fi
+
 # No folder may be removed until all organization and personal inventories succeed.
 for local_dir in "${STALE_FOLDERS[@]}"; do
   if [[ "$REMOVE_INEXISTENT" == "--remove-inexistent" ]]; then
@@ -177,9 +191,7 @@ echo "Total repos to pull: ${#GIT_DIRS[@]}"
 echo ""
 
 # Run git operations in parallel on all directories
-printf '%s\n' "${GIT_DIRS[@]}" | parallel --will-cite --halt never -j 32 "echo \"Pulling: {}\" && cd {} && git remote prune origin >/dev/null 2>&1; (git checkout main >/dev/null 2>&1 || git checkout master >/dev/null 2>&1 || git checkout latest >/dev/null 2>&1 || git checkout dev >/dev/null 2>&1 || true); git pull >/dev/null 2>&1 || echo \">>> FAILED: {}\"" || exit $?
-
-exit "$CLONE_FAILED"
+printf '%s\n' "${GIT_DIRS[@]}" | parallel --will-cite --halt never -j 32 "echo \"Pulling: {}\" && cd {} && git remote prune origin >/dev/null 2>&1; (git checkout main >/dev/null 2>&1 || git checkout master >/dev/null 2>&1 || git checkout latest >/dev/null 2>&1 || git checkout dev >/dev/null 2>&1 || true); git pull >/dev/null 2>&1 || echo \">>> FAILED: {}\""
 
 # Remove all branches other than main locally, garbage collection, display git ignored files
 #git branch | grep -v \"main\" | xargs git branch -D | git gc | git clean -xdn
