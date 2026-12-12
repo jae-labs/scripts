@@ -18,16 +18,6 @@ Operational shell scripts for managing GitHub repositories across personal accou
 | `git-batch.sh` | Pulls default branches, copies files, creates branches, commits, pushes, and opens PRs across multiple repos (with resumable JSON state) | `./git-batch.sh [state_file]` |
 | `gh-fork-mirror-releases.sh` | Mirrors missing releases, assets, and release notes from an upstream repository to the current fork and updates the `latest` tag | `./gh-fork-mirror-releases.sh` |
 
-`gh-sync.sh` rejects unknown arguments before contacting GitHub. It aborts if it cannot prepare a repository destination; it does not fall back to the current working directory. With `--remove-inexistent`, it waits for all organization and personal inventories before deleting any folders. If repository setup fails, it reports the failure and tries the other clones, then exits nonzero without removing folders or pulling existing checkouts.
-
-`git-batch.sh --help` displays usage without loading or writing batch state. If you give more than one argument, the command rejects it before starting a batch.
-
-`git-batch.sh` rejects a target if it cannot verify that its worktree is clean, both on a new run and when resuming.
-
-When `git-batch.sh` resumes a batch, it preserves spaces in saved repository and source paths and skips only exact completed paths. The supplied state file is read and updated at the same path. The final summary uses the requested title and the URL returned by GitHub CLI when creating each pull request. A failed creation or missing URL leaves that repository incomplete.
-
-`gh-fork-mirror-releases.sh --help` displays usage without touching Git or GitHub. All other arguments are rejected before repository detection. If the upstream release list fails, the script stops before mirroring releases or updating the latest tag. If the final latest-tag update fails, the script cleans up its temporary files and exits with the GitHub CLI error status.
-
 ## Requirements
 
 - `git`

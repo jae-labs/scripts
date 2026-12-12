@@ -56,12 +56,11 @@ clone_repos() {
   local api_url=$1
   local target_dir=$2
   local include_archived=$3  # pass "--include-archived" to include archived repos
+  local remove_inexistent=$4  # pass "--remove-inexistent" to delete; omit for dry-run
 
   echo "Cloning repos from $api_url to $target_dir"
-  if ! mkdir -p "$target_dir" || ! cd "$target_dir"; then
-    echo "Unable to prepare repository directory: $target_dir" >&2
-    return 1
-  fi
+  mkdir -p "$target_dir"
+  cd "$target_dir"
 
   local inventory
   if ! inventory=$(fetch_github_repos "$api_url"); then
@@ -83,21 +82,10 @@ clone_repos() {
   for repo_url in "${repo_urls[@]}"; do
     local folder
     folder=$(echo "$repo_url" | awk -F ":" '{ print $2}' | awk -F "/" '{ print $2 }' | sed 's/.git$//g')
+    mkdir -p "$folder"
     echo "$repo_url"
-    if [[ -L "$folder" || -L "$folder/.git" ]]; then
-      echo "Unable to use symlinked repository destination: $folder" >&2
-      CLONE_FAILED=1
-      continue
-    fi
-    local checkout_root
-    if [[ -d "$folder/.git" || -f "$folder/.git" ]] &&
-      checkout_root=$(git -C "$folder" rev-parse --show-toplevel 2>/dev/null) &&
-      [[ "$checkout_root" -ef "$folder" ]]; then
-      continue
-    fi
-    if ! git clone "$repo_url" "$folder"; then
-      echo "Unable to clone repository: $repo_url" >&2
-      CLONE_FAILED=1
+    if ! git clone "$repo_url" "$folder" 2>&1 | grep -v "already exists and is not an empty directory"; then
+      :
     fi
   done
 
@@ -113,71 +101,47 @@ clone_repos() {
       fi
     done
     if [[ $found -eq 0 ]]; then
-      STALE_FOLDERS+=("$local_dir")
+      if [[ "$remove_inexistent" == "--remove-inexistent" ]]; then
+        echo "Removing local folder not found on remote: $local_dir"
+        rm -rf "$local_dir"
+      else
+        echo "[dry-run] Would remove local folder not found on remote: $local_dir"
+      fi
     fi
   done
 }
 
-# Validate all options before contacting GitHub or applying any of them.
+# Parse arguments
 INCLUDE_ARCHIVED=""
 REMOVE_INEXISTENT=""
-SHOW_HELP=""
 for arg in "$@"; do
-  case "$arg" in
-    -h|--help)
-      SHOW_HELP="yes"
-      ;;
-    --include-archived)
-      INCLUDE_ARCHIVED="--include-archived"
-      ;;
-    --remove-inexistent)
-      REMOVE_INEXISTENT="--remove-inexistent"
-      ;;
-    *)
-      printf 'Unknown option: %s\n' "$arg" >&2
-      printf 'Run %s --help for supported options.\n' "$(basename "$0")" >&2
-      exit 2
-      ;;
-  esac
+  if [[ "$arg" == "-h" || "$arg" == "--help" ]]; then
+    show_help
+    exit 0
+  fi
+  if [[ "$arg" == "--include-archived" ]]; then
+    INCLUDE_ARCHIVED="--include-archived"
+  fi
+  if [[ "$arg" == "--remove-inexistent" ]]; then
+    REMOVE_INEXISTENT="--remove-inexistent"
+  fi
 done
-if [[ -n "$SHOW_HELP" ]]; then
-  show_help
-  exit 0
-fi
 
 # Fetch all organizations the user is part of
 echo "Discovering GitHub organizations..."
 ORGS=$(gh api --paginate user/orgs --jq '.[].login') || exit 1
 
-# Clone repositories and collect stale folders without pruning yet.
+# Clone org repositories
 declare -a ORG_FOLDERS=()
-declare -a STALE_FOLDERS=()
-CLONE_FAILED=0
 
 for org in $ORGS; do
   echo "Found organization: $org"
-  clone_repos "https://api.github.com/orgs/$org/repos" "${HOME}/gh_${org}" "$INCLUDE_ARCHIVED" || exit 1
+  clone_repos "https://api.github.com/orgs/$org/repos" "${HOME}/gh_${org}" "$INCLUDE_ARCHIVED" "$REMOVE_INEXISTENT" || exit 1
   ORG_FOLDERS+=("${HOME}/gh_${org}")
 done
 
 # Use authenticated /user/repos so private personal repos are included; limit to repos you own
-clone_repos "https://api.github.com/user/repos?visibility=all&affiliation=owner" "${HOME}/gh_personal" "$INCLUDE_ARCHIVED" || exit 1
-
-# Do not prune or traverse incomplete repository targets after a setup failure.
-if [[ "$CLONE_FAILED" -ne 0 ]]; then
-  echo "Skipping cleanup and pulls because repository setup failed." >&2
-  exit "$CLONE_FAILED"
-fi
-
-# No folder may be removed until all organization and personal inventories succeed.
-for local_dir in "${STALE_FOLDERS[@]}"; do
-  if [[ "$REMOVE_INEXISTENT" == "--remove-inexistent" ]]; then
-    echo "Removing local folder not found on remote: $local_dir"
-    rm -rf -- "$local_dir" || exit 1
-  else
-    echo "[dry-run] Would remove local folder not found on remote: $local_dir"
-  fi
-done
+clone_repos "https://api.github.com/user/repos?visibility=all&affiliation=owner" "${HOME}/gh_personal" "$INCLUDE_ARCHIVED" "$REMOVE_INEXISTENT" || exit 1
 
 echo ""
 echo ">>> GIT Pulling..."
