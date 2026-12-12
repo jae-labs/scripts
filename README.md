@@ -30,6 +30,7 @@ Install pre-commit hooks with `lefthook install` and validate shell scripts befo
 
 ```bash
 shfmt -d *.sh
+make ci
 shellcheck *.sh
 lefthook run pre-commit
 ```
