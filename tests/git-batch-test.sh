@@ -109,3 +109,31 @@ run_batch clean resume
 [[ "$status" -eq 0 && ! -s "$GIT_LOG" ]]
 grep -Fx 'All target folders have already been processed.' "$tmp/output"
 [[ ! -e "$FORBIDDEN_LOG" ]]
+
+# Argument errors and help must not read or replace an existing state file.
+printf '%s\n' 'existing batch state must be preserved' > "$tmp/git-batch-state.json"
+cp "$tmp/git-batch-state.json" "$tmp/expected-default-state"
+cat > "$tmp/bin/jq" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' jq >> "$FORBIDDEN_LOG"
+exit 99
+STUB
+chmod +x "$tmp/bin/jq"
+run_cli() {
+  : > "$GIT_LOG"
+  status=0
+  (cd "$tmp" && PATH="$tmp/bin:$PATH" bash git-batch.sh "$@") \
+    < /dev/null > "$tmp/output" 2> "$tmp/error" || status=$?
+  [[ ! -s "$GIT_LOG" && ! -e "$FORBIDDEN_LOG" ]]
+  cmp "$tmp/expected-default-state" "$tmp/git-batch-state.json"
+}
+for flag in -h --help; do
+  run_cli "$flag"
+  [[ "$status" -eq 0 && ! -s "$tmp/error" ]]
+  grep -Fx 'Usage: git-batch.sh [state_file]' "$tmp/output"
+done
+
+run_cli state.json extra
+[[ "$status" -eq 2 && ! -s "$tmp/output" ]]
+grep -Fx 'Expected at most one state file.' "$tmp/error"
+grep -Fx 'Usage: git-batch.sh [state_file]' "$tmp/error"

@@ -20,6 +20,8 @@ Operational shell scripts for managing GitHub repositories across personal accou
 
 `gh-sync.sh` rejects unknown arguments before contacting GitHub. It aborts if it cannot prepare a repository destination; it does not fall back to the current working directory. With `--remove-inexistent`, it waits for all organization and personal inventories before deleting any folders. If repository setup fails, it reports the failure and tries the other clones, then exits nonzero without removing folders or pulling existing checkouts.
 
+`git-batch.sh --help` displays usage without loading or writing batch state. If you give more than one argument, the command rejects it before starting a batch.
+
 `git-batch.sh` rejects a target if it cannot verify that its worktree is clean, both on a new run and when resuming.
 
 When `git-batch.sh` resumes a batch, it preserves spaces in saved repository and source paths and skips only exact completed paths.
