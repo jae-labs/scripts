@@ -72,3 +72,41 @@ edit
 rm <-rf> <temp_mirror_assets> <release_meta.json> <release_notes.txt>
 EXPECTED
 diff -u "$tmp/expected" "$COMMAND_LOG"
+
+# Two missing releases, with distinct metadata and only one downloaded asset.
+command -p rm -f "$tmp/bin/mkdir" "$tmp/bin/rm"
+cat > "$tmp/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$*" in
+  'repo set-default https://github.com/fixture/fork') ;;
+  'repo view --json nameWithOwner -q .nameWithOwner') printf '%s\n' fixture/fork ;;
+  'repo view https://github.com/fixture/fork --json parent -q '*) printf '%s\n' fixture/upstream ;;
+  'release view -R fixture/upstream --json tagName -q .tagName') printf '%s\n' v1.0.0 ;;
+  'release list -R fixture/upstream --limit 1000 --json tagName --jq .[].tagName') printf '%s\n' v1.0.0 v2.0.0-beta ;;
+  'release view v1.0.0 -R fixture/fork'|'release view v2.0.0-beta -R fixture/fork') exit 1 ;;
+  'release view v1.0.0 -R fixture/upstream --json name,body,isPrerelease') printf '%s\n' '{"name":"Stable title","body":"Stable notes","isPrerelease":false}' ;;
+  'release view v2.0.0-beta -R fixture/upstream --json name,body,isPrerelease') printf '%s\n' '{"name":"Beta title","body":"Beta notes","isPrerelease":true}' ;;
+  'release download v1.0.0 -R fixture/upstream -D temp_mirror_assets') printf fixture > temp_mirror_assets/asset.bin ;;
+  'release download v2.0.0-beta -R fixture/upstream -D temp_mirror_assets') ;;
+  'release create '*)
+    printf 'create' >> "$COMMAND_LOG"
+    printf ' <%s>' "$@" >> "$COMMAND_LOG"
+    printf '\nnotes: ' >> "$COMMAND_LOG"
+    cat release_notes.txt >> "$COMMAND_LOG"
+    ;;
+  'release edit v1.0.0 -R fixture/fork --latest') printf '%s\n' edit-stable >> "$COMMAND_LOG" ;;
+  *) printf 'unexpected gh: %s\n' "$*" >&2; exit 99 ;;
+esac
+STUB
+: > "$COMMAND_LOG"
+(cd "$tmp" && PATH="$tmp/bin:$PATH" bash "$root/gh-fork-mirror-releases.sh") > "$tmp/output" 2> "$tmp/error"
+[[ ! -s "$tmp/error" ]]
+cat > "$tmp/expected" <<'EXPECTED'
+create <release> <create> <v1.0.0> <temp_mirror_assets/asset.bin> <-R> <fixture/fork> <--title> <Stable title> <--notes-file> <release_notes.txt> <--latest=false>
+notes: Stable notes
+create <release> <create> <v2.0.0-beta> <-R> <fixture/fork> <--title> <Beta title> <--notes-file> <release_notes.txt> <--latest=false> <--prerelease>
+notes: Beta notes
+edit-stable
+EXPECTED
+diff -u "$tmp/expected" "$COMMAND_LOG"
