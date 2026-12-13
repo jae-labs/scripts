@@ -37,7 +37,7 @@ printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$CLONE_LOG"
 STUB
 cat > "$tmp/bin/parallel" <<'STUB'
 #!/usr/bin/env bash
-touch "$PULL_LOG"
+cat > "$PULL_LOG"
 STUB
 cat > "$tmp/bin/rm" <<'STUB'
 #!/usr/bin/env bash
@@ -84,10 +84,12 @@ bash "$root/gh-sync.sh" > "$tmp/output" 2>&1
 grep -F '[dry-run] Would remove local folder not found on remote:' "$tmp/output"
 
 # Once all inventories are complete, prune only the stale folders in both homes.
-mkdir -p "$HOME/gh_example-org/stale" "$HOME/gh_example-org/archived"
+mkdir -p "$HOME/gh_example-org/stale" "$HOME/gh_example-org/archived" "$HOME/gh_example-org/active/.git" "$HOME/gh_personal/active/.git"
 command -p rm -f "$PULL_LOG"
 INCLUDE_ORG=1 bash "$root/gh-sync.sh" --remove-inexistent > "$tmp/output" 2>&1
 printf '%s\n' "$HOME/gh_example-org/stale/" "$HOME/gh_personal/stale/" > "$tmp/expected-prune"
 diff -u "$tmp/expected-prune" "$PRUNE_LOG"
 
-[[ -e "$PULL_LOG" ]]
+sed 's:/*$::' "$PULL_LOG" | sort > "$tmp/actual-pulls"
+printf '%s\n' "$HOME/gh_example-org/active" "$HOME/gh_personal/active" | sort > "$tmp/expected-pulls"
+diff -u "$tmp/expected-pulls" "$tmp/actual-pulls"
