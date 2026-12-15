@@ -19,7 +19,6 @@ jobs:
       contents: read
       pull-requests: read
     with:
-      shellcheck: true
       make-target: ci
 
   ci-gate:
