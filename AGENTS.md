@@ -81,7 +81,7 @@ Apply these defaults to new code and tests while preserving platform- or API-req
 
 ## Commands
 
-- `make ci` — run isolated shell regression tests with stubbed GitHub and Git commands
+- `make ci` — run Bash syntax checks, ShellCheck and isolated regression tests with stubbed GitHub and Git commands
 - `shfmt -d *.sh` — check shell formatting
 - `shellcheck *.sh` — lint shell scripts
 
