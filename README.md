@@ -24,13 +24,12 @@ Operational shell scripts for managing GitHub repositories across personal accou
 - `gh` (GitHub CLI, authenticated via `gh auth login`)
 - `jq`
 
-## Development
+## Quick Start
 
-Install local Git hooks and run the test suite:
+Authenticate the GitHub CLI (`gh auth login`), then run a script directly from the repository root:
 
 ```bash
-lefthook install
-make ci
+./gh-sync.sh
 ```
 
 ## Contributing
