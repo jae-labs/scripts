@@ -84,6 +84,6 @@ Apply these defaults to new code and tests while preserving platform- or API-req
 
 ## Constraints
 
-- Keep scripts POSIX/Bash-safe, idempotent, and `shellcheck`-clean; do not disable `shellcheck` rules without a clear reason.
+- Keep scripts POSIX/Bash-safe and `shellcheck`-clean; do not disable `shellcheck` rules without a clear reason.
 - Never commit runtime state or temporary mirror assets (check `.gitignore`).
 - Ask before executing batch or release-mirroring scripts against live repositories.
