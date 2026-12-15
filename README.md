@@ -24,15 +24,13 @@ Operational shell scripts for managing GitHub repositories across personal accou
 - `gh` (GitHub CLI, authenticated via `gh auth login`)
 - `jq`
 
-## Development & Verification
+## Development
 
-Install pre-commit hooks with `lefthook install` and validate shell scripts before opening a PR:
+Install local Git hooks and run the test suite:
 
 ```bash
-shfmt -d *.sh
+lefthook install
 make ci
-shellcheck *.sh
-lefthook run pre-commit
 ```
 
 ## Contributing
