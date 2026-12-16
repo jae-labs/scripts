@@ -10,6 +10,12 @@
 
 Operational shell scripts for managing GitHub repositories across personal accounts and organizations.
 
+## Stack
+
+- **Runtime:** Bash, POSIX shell
+- **CLI Dependencies:** `git`, `gh` (GitHub CLI), `jq`
+- **Linting & Tests:** ShellCheck, `shfmt`, isolated stubbed Bash test suites
+
 ## Available Scripts
 
 | Script | Purpose | Usage |
@@ -30,6 +36,15 @@ Authenticate the GitHub CLI (`gh auth login`), then run a script directly from t
 
 ```bash
 ./gh-sync.sh
+```
+
+## Project Structure
+
+```text
+gh-sync.sh                    clone and update repositories across GitHub orgs and accounts
+git-batch.sh                  batch file propagation, branching, and PR creation with JSON state
+gh-fork-mirror-releases.sh    mirror upstream GitHub releases and assets to a fork
+tests/                        isolated regression tests using stubbed git and gh commands
 ```
 
 ## Contributing
