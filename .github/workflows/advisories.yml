@@ -14,4 +14,4 @@ jobs:
   advisories:
     permissions:
       contents: read
-    uses: jae-labs/.github/.github/workflows/reusable-ops-advisories.yml@75a38c2ee3059ffebb6d359cca8e1c28efa37c21 # main
+    uses: jae-labs/.github/.github/workflows/reusable-ops-advisories.yml@9b2247f7b5fa5c31867e9b76c0ea534fd42d0fd4 # main

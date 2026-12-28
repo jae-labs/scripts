@@ -11,6 +11,6 @@ jobs:
   publish:
     permissions:
       actions: read
-    uses: jae-labs/.github/.github/workflows/reusable-ops-telemetry.yml@75a38c2ee3059ffebb6d359cca8e1c28efa37c21 # main
+    uses: jae-labs/.github/.github/workflows/reusable-ops-telemetry.yml@9b2247f7b5fa5c31867e9b76c0ea534fd42d0fd4 # main
     secrets:
       HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
